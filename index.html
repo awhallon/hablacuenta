@@ -73,10 +73,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .input-row input{flex:1;font-size:15px;padding:11px 15px;border-radius:12px;border:1px solid #E5E7EB;background:#fff;color:#111;outline:none;}
 .input-row input:focus{border-color:#1D9E75;}
 .send-btn{padding:11px 16px;border-radius:12px;border:1px solid #E5E7EB;background:#fff;color:#111;cursor:pointer;font-size:16px;}
-.action-row{display:flex;gap:8px;margin-top:8px;}
+.action-row{display:flex;gap:8px;margin-top:8px;padding-top:10px;border-top:1px solid #111;}
 .action-btn{flex:1;padding:9px 6px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;text-align:center;}
 .action-btn-back{border:1px solid #DC2626;background:#FEF2F2;color:#B91C1C;}
-.action-btn-save{border:1px solid #FDE68A;background:#FFFBEB;color:#92400E;}
+.action-btn-midsave{border:1px solid #FDE68A;background:#FFFBEB;color:#92400E;}
 .action-btn-next{border:1px solid #16A34A;background:#F0FDF4;color:#15803D;}
 .btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;}
 .chip{padding:8px 16px;border-radius:20px;border:1px solid #E5E7EB;background:#fff;color:#111;cursor:pointer;font-size:13px;font-weight:500;}
@@ -85,6 +85,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .chip.warn{border-color:#F59E0B;color:#92400E;background:#FFFBEB;}
 .chip.danger{border-color:#DC2626;color:#B91C1C;background:#FEF2F2;}
 .chip.bw-chip{border:1px solid #111;}
+.chip.tight-fit{font-size:11px;padding:8px 6px;white-space:nowrap;}
 .photo-section{background:#fff;border-radius:14px;border:1px solid #E5E7EB;padding:1rem;margin-top:1rem;}
 .photo-section h4{font-size:14px;font-weight:600;margin-bottom:10px;color:#111;}
 .photo-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;}
@@ -284,7 +285,7 @@ input[type=file]{display:none;}
       <div class="btn-row" id="chipArea"></div>
       <div class="action-row">
         <button id="backBtn" class="action-btn action-btn-back" onclick="goBack()" style="display:none;">← Back, Previous Step</button>
-        <button id="midSaveBtn" class="action-btn action-btn-save" onclick="saveConversationForLater()" style="display:none;">💾 Save and Finish Later</button>
+        <button id="midSaveBtn" class="action-btn action-btn-midsave" onclick="saveConversationForLater()" style="display:none;">💾 Save and Finish Later</button>
         <button id="nextBtn" class="action-btn action-btn-next" onclick="handleNextStep();">Next Step →</button>
       </div>
     </div>
@@ -425,6 +426,7 @@ function showGenericJobAddressChips(){
 
 function handleGuidedAddressInput(text){
   if(!guidedAddrState) return false;
+  document.getElementById("chipArea").innerHTML="";
   const s=guidedAddrState.step;
   const lower=text.toLowerCase().trim();
   const isSkip=lower==="omitir"||lower==="skip";
@@ -815,6 +817,7 @@ let jobPhotos=[];
 let receipts=[];
 let pendingPhotoChipMsg=null; // tracks in-conversation receipt photo capture
 let awaitingPhotoChoice=false; // true while the photo-prompt chips are showing and no choice has been made yet
+let awaitingInvoiceTypeChoice=false; // true while the invoice-type chips are showing and no choice has been made yet
 
 function loadClients(){try{return JSON.parse(localStorage.getItem("alfonso_clients")||"[]");}catch(e){return[];}}
 function saveClients(){try{localStorage.setItem("alfonso_clients",JSON.stringify(savedClients));}catch(e){}}
@@ -1244,6 +1247,7 @@ function continueIncomplete(i){
 
 function resetChat(){
   messages=[];invoiceData=null;jobPhotos=[];receipts=[];lastUserText="";lastStreet="";currentOrderedBy="";invoiceType="both";convStage="invoice_type";newAddrState=null;newClientState=null;guidedAddrState=null;addedFromManager=false;showBackBtn(false);showMidSaveBtn(false);
+  awaitingPhotoChoice=false;awaitingInvoiceTypeChoice=false;awaitingDraftPdfStep=false;
   showInputRow();
   setActiveNavButton(null);
   document.getElementById("chatBox").innerHTML="";
@@ -1257,7 +1261,10 @@ function resetChat(){
     showWelcomeMessage();
     return;
   }
-  addAIMsg(t(`¡Hola ${contractorInfo.firstName}! ¿Qué tipo de factura necesitas?`,`Hi ${contractorInfo.firstName}! What type of invoice do you need?`));
+  addAIMsg(t(
+    `¡Hola ${contractorInfo.firstName}! Puedes elegir una factura para:\n• Trabajo y Materiales\n• Solo Trabajo\n• Solo Materiales`,
+    `Hi ${contractorInfo.firstName}! You can choose an invoice for:\n• Labor and Materials\n• Labor Only\n• Materials Only`
+  ));
   showInvoiceTypeChips();
 }
 
@@ -1276,8 +1283,8 @@ function showWelcomeMessage(){
   if(onboardingStage==="invoiceLang"){
     unhighlightConvLangToggle();
     addAIMsg(t(
-      "Una de las cosas que hace que crear facturas profesionales sea tan fácil es nuestra función de traducción automática.\n\nAhora elige el idioma que quieres para la mayoría de tus facturas — toca ES o EN en \"Factura en\" arriba. Puedes cambiar esto en cualquier momento, ya que es posible que tengas clientes que hablan diferentes idiomas.",
-      "One of the things that makes creating professional invoices so easy is our automatic translation feature.\n\nNow choose the language you want for most of your invoices — tap ES or EN on \"Invoice in\" above. You can change this anytime, since you may have clients who speak different languages."
+      "Una de las cosas que hace que crear facturas profesionales sea tan fácil es nuestra función de traducción automática.\n\nAhora elige el idioma que quieres para la mayoría de tus facturas — toca ES o EN en \"Factura en\" arriba. Puedes cambiar esto en cualquier momento si tienes clientes que hablan diferentes idiomas.",
+      "One of the things that makes creating professional invoices so easy is our automatic translation feature.\n\nNow choose the language you want for most of your invoices — tap ES or EN on \"Invoice in\" above. You can change this anytime if you have clients who speak different languages."
     ));
     highlightInvoiceLangToggle();
     document.getElementById("chipArea").innerHTML="";
@@ -1325,6 +1332,8 @@ function unhighlightInvoiceLangToggle(){
 
 function showInvoiceTypeChips(){
   const area=document.getElementById("chipArea");area.innerHTML="";
+  hideInputRow();
+  awaitingInvoiceTypeChoice=true;
   [
     {label:t("Trabajo y Materiales","Labor + Materials"),val:"both",cls:"type-combined"},
     {label:t("Solo Trabajo","Labor Only"),val:"labor",cls:"type-labor"},
@@ -1456,18 +1465,33 @@ function showJobPhotoChips(){
 }
 function showYesNoChips(){
   const area=document.getElementById("chipArea");area.innerHTML="";
-  [t("Sí","Yes"),t("No","No")].forEach(o=>{
-    const chip=document.createElement("div");chip.className="chip";chip.textContent=o;
-    chip.onclick=()=>{document.getElementById("userInput").value=o;sendMsg();};
-    area.appendChild(chip);
-  });
+  const wrap=document.createElement("div");
+  wrap.style.cssText="display:flex;gap:8px;justify-content:center;width:100%;";
+  const noChip=document.createElement("div");noChip.className="chip danger";noChip.textContent=t("No","No");
+  noChip.onclick=()=>{document.getElementById("userInput").value=t("No","No");sendMsg();};
+  const yesChip=document.createElement("div");yesChip.className="chip new";yesChip.textContent=t("Sí","Yes");
+  yesChip.onclick=()=>{document.getElementById("userInput").value=t("Sí","Yes");sendMsg();};
+  wrap.appendChild(noChip);wrap.appendChild(yesChip);
+  area.appendChild(wrap);
 }
 
 function showYearClarifyChips(missingItem,thisYear,invoiceDataRef){
   const area=document.getElementById("chipArea");area.innerHTML="";
-  const chip1=document.createElement("div");chip1.className="chip new";
-  chip1.textContent=t(`Sí, fue en ${thisYear}`,`Yes, it was ${thisYear}`);
-  chip1.onclick=()=>{
+  const wrap=document.createElement("div");
+  wrap.style.cssText="display:flex;gap:8px;justify-content:center;width:100%;";
+  const chipDifferent=document.createElement("div");chipDifferent.className="chip danger";
+  chipDifferent.textContent=t("Fue un año diferente","It was a different year");
+  chipDifferent.onclick=()=>{
+    area.innerHTML="";
+    document.getElementById("userInput").value=t(
+      `La fecha "${missingItem.value}" fue en un año diferente a ${thisYear}. Pregúntame qué año fue y usa el año completo (4 dígitos) en la fecha final.`,
+      `The date "${missingItem.value}" was in a different year than ${thisYear}. Ask me what year it was, and use the full 4-digit year in the final date.`
+    );
+    sendMsg();
+  };
+  const chipYes=document.createElement("div");chipYes.className="chip new";
+  chipYes.textContent=t(`Sí, fue en ${thisYear}`,`Yes, it was ${thisYear}`);
+  chipYes.onclick=()=>{
     area.innerHTML="";
     missingItem.apply(thisYear);
     const remaining=findMissingYearDates(invoiceDataRef);
@@ -1482,18 +1506,11 @@ function showYearClarifyChips(missingItem,thisYear,invoiceDataRef){
     }
     finalizeInvoiceData(invoiceDataRef);
   };
-  const chip2=document.createElement("div");chip2.className="chip warn";
-  chip2.textContent=t("Fue un año diferente","It was a different year");
-  chip2.onclick=()=>{
-    area.innerHTML="";
-    document.getElementById("userInput").value=t(
-      `La fecha "${missingItem.value}" fue en un año diferente a ${thisYear}. Pregúntame qué año fue y usa el año completo (4 dígitos) en la fecha final.`,
-      `The date "${missingItem.value}" was in a different year than ${thisYear}. Ask me what year it was, and use the full 4-digit year in the final date.`
-    );
-    sendMsg();
-  };
-  area.appendChild(chip1);area.appendChild(chip2);
+  wrap.appendChild(chipDifferent);wrap.appendChild(chipYes);
+  area.appendChild(wrap);
 }
+
+let awaitingDraftPdfStep=false; // true after photos step is shown but before the draft invoice preview is revealed
 
 function finalizeInvoiceData(d){
   if(d.bill_to_phone) d.bill_to_phone=formatPhone(d.bill_to_phone);
@@ -1502,8 +1519,11 @@ function finalizeInvoiceData(d){
     addClient(d.new_client);
   }
   showPhotoSections();
-  showInvoicePreview(d);
-  addAIMsg(t("✅ ¡Listo! Agrega fotos si quieres, luego genera el PDF.","✅ Done! Add any photos, then generate your PDF."));
+  awaitingDraftPdfStep=true;
+  addAIMsg(t(
+    "✅ ¡Listo! Agrega tus fotos abajo si quieres. Luego toca \"Siguiente Paso\" para generar un PDF de prueba — podrás hacer cambios antes de enviarlo.",
+    "✅ Done! Add any photos below if you'd like. Then tap \"Next Step\" to generate a draft PDF — you'll be able to make any changes before sending it."
+  ));
 }
 
 async function callClaude(userText,isRetry){
@@ -1766,11 +1786,11 @@ function showMaterialCorrectionChips(){
 
 function showConfirmChips(){
   const area=document.getElementById("chipArea");area.innerHTML="";
-  const chipFix=document.createElement("div");chipFix.className="chip danger";chipFix.textContent=t("🔧 Corregir algo ahora","🔧 Make a correction now");
+  const chipFix=document.createElement("div");chipFix.className="chip danger tight-fit";chipFix.textContent=t("🔧 Corregir algo ahora","🔧 Make a correction now");
   chipFix.onclick=()=>{document.getElementById("userInput").value=t("Corregir algo","Fix something");sendMsg();};
-  const chipDefer=document.createElement("div");chipDefer.className="chip warn";chipDefer.textContent=t("✏️ Continuar y corregir después","✏️ Continue, I'll fix it after");
+  const chipDefer=document.createElement("div");chipDefer.className="chip warn tight-fit";chipDefer.textContent=t("✏️ Continuar y corregir después","✏️ Continue, I'll fix it after");
   chipDefer.onclick=()=>{document.getElementById("userInput").value=t("Continúa, lo corregiré después en la pantalla de la factura","Go ahead, I'll fix it after on the invoice screen");sendMsg();};
-  const chipCorrect=document.createElement("div");chipCorrect.className="chip new";chipCorrect.textContent=t("✅ Todo correcto","✅ Everything's correct");
+  const chipCorrect=document.createElement("div");chipCorrect.className="chip new tight-fit";chipCorrect.textContent=t("✅ Todo correcto","✅ Everything's correct");
   chipCorrect.onclick=()=>{document.getElementById("userInput").value=t("Todo correcto","Everything is correct");sendMsg();};
   area.appendChild(chipFix);area.appendChild(chipDefer);area.appendChild(chipCorrect);
 }
@@ -1928,6 +1948,18 @@ function showInputRow(){
   if(el) el.classList.remove("hidden");
 }
 function handleNextStep(){
+  if(awaitingDraftPdfStep){
+    awaitingDraftPdfStep=false;
+    showInvoicePreview(invoiceData);
+    return;
+  }
+  if(awaitingInvoiceTypeChoice){
+    addAIMsg(t(
+      "Primero elige un tipo de factura: Trabajo y Materiales, Solo Trabajo, o Solo Materiales.",
+      "Please choose an invoice type first: Labor and Materials, Labor Only, or Materials Only."
+    ));
+    return;
+  }
   if(awaitingPhotoChoice){
     addAIMsg(t(
       "Primero elige si quieres agregar una foto ahora, o toca \"Omitir\" para continuar sin foto.",
@@ -1941,6 +1973,8 @@ function handleNextStep(){
 function sendMsg(){
   showInputRow();
   awaitingPhotoChoice=false;
+  awaitingInvoiceTypeChoice=false;
+  awaitingDraftPdfStep=false;
   const inp=document.getElementById("userInput");const text=inp.value.trim();if(!text)return;
   lastUserText=text;
   // Unified guided address flow takes priority — it can be active alongside newClientState
