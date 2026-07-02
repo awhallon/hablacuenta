@@ -719,6 +719,33 @@ async function testUnifiedAddressBplwAndContractorPurposes() {
   const updatedList = JSON.parse(win3.eval(`localStorage.getItem("addr_TestClient")`));
   check("Legacy edit_field path still updates a saved BPLW address correctly", updatedList[0].full.includes("New City"));
   check("newAddrState cleared after edit_field completes", win3.eval('newAddrState') === null);
+
+  // Regression: Andy's reported bug — invoice-type chips (Labor+Materials/Labor Only/Materials
+  // Only) left over in #chipArea must NOT survive into a guided address flow (e.g. entering a
+  // new client's address). Every step of the guided flow must clear the chip area.
+  const dom4 = freshDom();
+  const win4 = dom4.window;
+  await wait(300);
+  win4.eval(`showInvoiceTypeChips()`); // simulate stale chips left in the DOM from an earlier screen
+  check("Sanity check: invoice-type chips are actually present before the flow starts",
+    win4.document.getElementById("chipArea").innerHTML.includes("Labor"));
+  win4.eval(`startGuidedAddress("client")`);
+  check("Starting a guided address flow clears stale invoice-type chips",
+    !win4.document.getElementById("chipArea").innerHTML.includes("Labor"));
+  // Re-inject stale chips mid-flow (simulating them surviving a step that doesn't clear) and confirm
+  // each subsequent step still clears them
+  win4.eval(`document.getElementById("chipArea").innerHTML = '<div class="chip type-combined">Labor + Materials</div>'`);
+  win4.eval(`document.getElementById("userInput").value = "777 Anaheim St"; sendMsg();`);
+  check("Stale chips cleared after the 'street' step", !win4.document.getElementById("chipArea").innerHTML.includes("Labor"));
+  win4.eval(`document.getElementById("chipArea").innerHTML = '<div class="chip type-combined">Labor + Materials</div>'`);
+  win4.eval(`document.getElementById("userInput").value = "No"; sendMsg();`);
+  check("Stale chips cleared after the 'unit_yn' step", !win4.document.getElementById("chipArea").innerHTML.includes("Labor"));
+  win4.eval(`document.getElementById("chipArea").innerHTML = '<div class="chip type-combined">Labor + Materials</div>'`);
+  win4.eval(`document.getElementById("userInput").value = "Long Beach"; sendMsg();`);
+  check("Stale chips cleared after the 'city' step", !win4.document.getElementById("chipArea").innerHTML.includes("Labor"));
+  win4.eval(`document.getElementById("chipArea").innerHTML = '<div class="chip type-combined">Labor + Materials</div>'`);
+  win4.eval(`document.getElementById("userInput").value = "CA"; sendMsg();`);
+  check("Stale chips cleared after the 'state' step", !win4.document.getElementById("chipArea").innerHTML.includes("Labor"));
 }
 
 async function testDateYearValidation() {
@@ -775,13 +802,20 @@ async function testDateYearValidation() {
   check("Year-clarify chips include a different-year option", chipHtml.toLowerCase().includes("different year"));
 
   // Tap "Yes, it was <year>" — this must patch invoiceData.date directly and proceed straight
-  // to the invoice preview, with NO further AI round-trip required.
+  // to the photo step (step 1 of the now-split finalize flow), with NO further AI round-trip required.
   win.eval(`document.querySelector("#chipArea .chip.new").click()`);
   const fixedDate = win.eval(`invoiceData.date`);
   check("Tapping 'Yes' deterministically fixes the date in place", fixedDate === "6/6/2026");
   check("The fixed date now passes dateHasYear", win.eval(`dateHasYear(invoiceData.date)`) === true);
-  const invoiceAreaHtml = win.document.getElementById("invoiceArea").innerHTML;
-  check("Flow proceeds straight to the invoice preview without another AI call", invoiceAreaHtml.length > 0);
+  check("Flow proceeds straight to the photo step without another AI call",
+    win.document.getElementById("photoSections").style.display === "block");
+  check("The invoice preview is NOT shown yet (step 1 of 2 — photos first)",
+    win.document.getElementById("invoiceArea").innerHTML.length === 0);
+  check("awaitingDraftPdfStep is now true, ready for Next Step to reveal the draft", win.eval('awaitingDraftPdfStep') === true);
+  // Tapping Next Step now should reveal the actual invoice preview (step 2)
+  win.eval(`handleNextStep()`);
+  check("Tapping Next Step after the photo step reveals the invoice preview",
+    win.document.getElementById("invoiceArea").innerHTML.length > 0);
 
   // Chaining case: BOTH the invoice date and a receipt date are missing a year. Confirming the
   // first must automatically surface the second, rather than silently leaving it broken.
@@ -802,7 +836,10 @@ async function testDateYearValidation() {
     win3.eval(`invoiceData.date`) === "6/6/2026");
   win3.eval(`document.querySelector("#chipArea .chip.new").click()`);
   check("Chaining resolves the second missing date too", win3.eval(`invoiceData.materials_items[0].date`) === "6/1/2026");
-  check("Only after ALL missing dates are resolved does the flow finalize to the invoice preview",
+  check("Only after ALL missing dates are resolved does the flow reach the photo step",
+    win3.document.getElementById("photoSections").style.display === "block");
+  win3.eval(`handleNextStep()`);
+  check("Tapping Next Step then correctly reveals the invoice preview",
     win3.document.getElementById("invoiceArea").innerHTML.length > 0);
 }
 
@@ -1941,10 +1978,11 @@ async function testFirstTimeWelcomeAndOnboarding() {
   check("isFirstTimeUser() is now false after saving real info", win.eval('isFirstTimeUser()') === false);
   const postSetupChatHtml = win.document.getElementById("chatBox").innerHTML;
   check("After first-time setup, the normal invoice-type greeting now appears",
-    postSetupChatHtml.includes("What type of invoice do you need"));
+    postSetupChatHtml.includes("You can choose an invoice for"));
   check("Greeting correctly uses the newly-entered name", postSetupChatHtml.includes("Maria"));
-  check("The text input is restored once onboarding completes and normal chat resumes",
-    !win.document.querySelector(".input-row").classList.contains("hidden"));
+  check("The three invoice-type choices are listed as bullets", postSetupChatHtml.includes("• Labor and Materials") && postSetupChatHtml.includes("• Labor Only") && postSetupChatHtml.includes("• Materials Only"));
+  check("The text input is correctly HIDDEN on the invoice-type screen (tap-only, item 3)",
+    win.document.querySelector(".input-row").classList.contains("hidden"));
 
   // Confirm new installs default to generic mode (not BPLW), per explicit product decision
   check("New installs default to generic mode, not BPLW", win.eval('contractorInfo.mode') === "generic");
@@ -2821,7 +2859,7 @@ async function testBackButtonFromSettingsDuringOnboarding() {
     win.eval('isFirstTimeUser()') === false);
   const postSaveChatHtml = win.document.getElementById("chatBox").innerHTML;
   check("The normal invoice-type greeting appears with the correct name after this full back-and-forth flow",
-    postSaveChatHtml.includes("What type of invoice do you need") && postSaveChatHtml.includes("Jose"));
+    postSaveChatHtml.includes("You can choose an invoice for") && postSaveChatHtml.includes("Jose"));
 
   // Confirm backing out of Settings AFTER onboarding is complete (normal returning-user case)
   // does NOT incorrectly highlight My Info, since that's only relevant during onboarding
@@ -3353,6 +3391,67 @@ async function testAddNewClientFromManagerPanel() {
     win3.eval('addedFromManager') === false);
 }
 
+async function testJuly2BatchColorAndLayoutFixes() {
+  console.log("\n=== TEST SUITE 61: July 2 Batch — Color/Layout Fixes (items 1, 5, 6, 7, 8, 9) ===");
+  const dom = freshDom();
+  const win = dom.window;
+  await wait(300);
+
+  // Item 1: invoice-language onboarding copy tightened
+  win.eval(`onboardingStage = "invoiceLang"; showWelcomeMessage();`);
+  const stage2Html = win.document.getElementById("chatBox").innerHTML;
+  check("Item 1: invoice-language copy now says 'if you have clients' (not 'since you may have')",
+    stage2Html.includes("if you have clients who speak different languages"));
+  check("Item 1: old wording is gone", !stage2Html.includes("since you may have clients"));
+
+  // Item 5: Save-and-Finish-Later must NOT collide with the unrelated Settings .action-btn-save class
+  const midSaveBtn = win.document.getElementById("midSaveBtn");
+  check("Item 5: midSaveBtn uses the renamed, collision-free class", midSaveBtn.classList.contains("action-btn-midsave"));
+  check("Item 5: midSaveBtn does NOT use the old colliding class name", !midSaveBtn.classList.contains("action-btn-save"));
+  const midSaveCss = win.document.querySelector("style").textContent;
+  const midsaveRuleMatch = midSaveCss.match(/\.action-btn-midsave\{([^}]*)\}/);
+  check("Item 5: the midsave rule is actually yellow, not green/teal",
+    !!midsaveRuleMatch && midsaveRuleMatch[1].includes("#FDE68A"));
+
+  // Item 8: thin black divider above the action row
+  const actionRowCss = midSaveCss.match(/\.action-row\{([^}]*)\}/);
+  check("Item 8: action-row has a black top border (divider line)",
+    !!actionRowCss && actionRowCss[1].includes("border-top:1px solid #111"));
+
+  // Item 6 & 9 (general red-left/green-right/centered convention): Yes/No chips
+  win.eval(`showYesNoChips()`);
+  const yesNoHtml = win.document.getElementById("chipArea").innerHTML;
+  const noIdx = yesNoHtml.indexOf(">No<");
+  const yesIdx = yesNoHtml.indexOf(">Yes<");
+  check("Item 6/9: No chip appears before Yes chip in DOM order (red/left, green/right)", noIdx > -1 && yesIdx > -1 && noIdx < yesIdx);
+  check("Item 6/9: No chip has the danger (red) class", yesNoHtml.includes('class="chip danger"'));
+  check("Item 6/9: Yes chip has the new (green) class", yesNoHtml.includes('class="chip new"'));
+  check("Item 6/9: Yes/No pair is wrapped in a centered flex container", yesNoHtml.includes("justify-content: center"));
+
+  // Item 9: year-clarify chips — Different Year (red) on left, Yes (green) on right, centered
+  win.eval(`
+    invoiceData = {done:true, date:"6/6/26", materials_items:[], bill_to_phone:"", new_client:null};
+    showYearClarifyChips(findMissingYearDates(invoiceData)[0], new Date().getFullYear(), invoiceData);
+  `);
+  const yearChipHtml = win.document.getElementById("chipArea").innerHTML;
+  const diffIdx = yearChipHtml.indexOf("different year");
+  const yesYearIdx = yearChipHtml.indexOf("Yes, it was");
+  check("Item 9: 'It was a different year' appears before 'Yes, it was' in DOM order (red/left, green/right)",
+    diffIdx > -1 && yesYearIdx > -1 && diffIdx < yesYearIdx);
+  check("Item 9: Different-year chip now uses the danger (red) class, not warn (yellow)",
+    yearChipHtml.includes('class="chip danger"'));
+  check("Item 9: Yes chip uses the new (green) class", yearChipHtml.includes('class="chip new"'));
+  check("Item 9: year-clarify pair is also centered", yearChipHtml.includes("justify-content: center"));
+
+  // Item 7: confirm chips no longer wrap — tight-fit class applied
+  win.eval(`showConfirmChips()`);
+  const confirmHtml = win.document.getElementById("chipArea").innerHTML;
+  check("Item 7: all three confirm chips use the tight-fit (no-wrap) class",
+    (confirmHtml.match(/tight-fit/g) || []).length === 3);
+  const tightFitCss = midSaveCss.match(/\.chip\.tight-fit\{([^}]*)\}/);
+  check("Item 7: tight-fit class actually sets white-space:nowrap", !!tightFitCss && tightFitCss[1].includes("white-space:nowrap"));
+}
+
 (async () => {
   try {
     await testBPLWFlow();
@@ -3416,6 +3515,7 @@ async function testAddNewClientFromManagerPanel() {
     await testRedundantDocumentEmojiRemovedFromHeader();
     await testBackButtonConsistencyAcrossApp();
     await testAddNewClientFromManagerPanel();
+    await testJuly2BatchColorAndLayoutFixes();
   } catch (e) {
     console.log("FATAL TEST ERROR:", e.message);
     console.log(e.stack);
