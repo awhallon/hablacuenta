@@ -33,10 +33,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .header-right{display:flex;flex-direction:column;align-items:flex-end;gap:6px;}
 .lang-toggle{display:flex;border:1px solid #E5E7EB;border-radius:20px;overflow:hidden;}
 .attn-highlight{animation:attnPulse 1.6s ease-in-out infinite;}
-.lang-toggle.attn-highlight{border-radius:20px;}
+.lang-toggle.attn-highlight{border-radius:20px;border:2px solid #FACC15;background:#FEF9E7;}
 @keyframes attnPulse{
-  0%{box-shadow:0 0 0 0 rgba(250,204,21,0.7);}
-  70%{box-shadow:0 0 0 8px rgba(250,204,21,0);}
+  0%{box-shadow:0 0 0 0 rgba(250,204,21,0.85);}
+  70%{box-shadow:0 0 0 14px rgba(250,204,21,0);}
   100%{box-shadow:0 0 0 0 rgba(250,204,21,0);}
 }
 .lang-btn{padding:5px 13px;font-size:12px;font-weight:500;cursor:pointer;border:none;background:transparent;color:#888;}
@@ -69,14 +69,22 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .msg.user{background:#1D9E75;color:#fff;align-self:flex-end;border-bottom-right-radius:4px;}
 .msg.error{background:#FEE2E2;color:#991B1B;align-self:flex-start;font-size:13px;}
 .input-row{display:flex;gap:8px;}
+.input-row.hidden{display:none;}
 .input-row input{flex:1;font-size:15px;padding:11px 15px;border-radius:12px;border:1px solid #E5E7EB;background:#fff;color:#111;outline:none;}
 .input-row input:focus{border-color:#1D9E75;}
 .send-btn{padding:11px 16px;border-radius:12px;border:1px solid #E5E7EB;background:#fff;color:#111;cursor:pointer;font-size:16px;}
+.action-row{display:flex;gap:8px;margin-top:8px;}
+.action-btn{flex:1;padding:9px 6px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;text-align:center;}
+.action-btn-back{border:1px solid #DC2626;background:#FEF2F2;color:#B91C1C;}
+.action-btn-save{border:1px solid #FDE68A;background:#FFFBEB;color:#92400E;}
+.action-btn-next{border:1px solid #16A34A;background:#F0FDF4;color:#15803D;}
 .btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;}
 .chip{padding:8px 16px;border-radius:20px;border:1px solid #E5E7EB;background:#fff;color:#111;cursor:pointer;font-size:13px;font-weight:500;}
 .chip:active{transform:scale(0.97);}
 .chip.new{border-color:#1D9E75;color:#0F6E56;background:#F0FDF9;}
 .chip.warn{border-color:#F59E0B;color:#92400E;background:#FFFBEB;}
+.chip.danger{border-color:#DC2626;color:#B91C1C;background:#FEF2F2;}
+.chip.bw-chip{border:1px solid #111;}
 .photo-section{background:#fff;border-radius:14px;border:1px solid #E5E7EB;padding:1rem;margin-top:1rem;}
 .photo-section h4{font-size:14px;font-weight:600;margin-bottom:10px;color:#111;}
 .photo-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;}
@@ -272,11 +280,13 @@ input[type=file]{display:none;}
     <div id="inputArea">
       <div class="input-row">
         <input type="text" id="userInput" placeholder="Type here..." autocomplete="off"/>
-        <button class="send-btn" onclick="sendMsg()">➤</button>
       </div>
       <div class="btn-row" id="chipArea"></div>
-      <button id="backBtn" onclick="goBack()" style="display:none;width:100%;margin-top:8px;padding:9px;border-radius:10px;border:1px solid #E5E7EB;background:transparent;color:#888;cursor:pointer;font-size:13px;">← Back</button>
-      <button id="midSaveBtn" onclick="saveConversationForLater()" style="display:none;width:100%;margin-top:8px;padding:9px;border-radius:10px;border:1px solid #FDE68A;background:#FFFBEB;color:#92400E;cursor:pointer;font-size:13px;">💾 Save and finish later</button>
+      <div class="action-row">
+        <button id="backBtn" class="action-btn action-btn-back" onclick="goBack()" style="display:none;">← Back, Previous Step</button>
+        <button id="midSaveBtn" class="action-btn action-btn-save" onclick="saveConversationForLater()" style="display:none;">💾 Save and Finish Later</button>
+        <button id="nextBtn" class="action-btn action-btn-next" onclick="handleNextStep();">Next Step →</button>
+      </div>
     </div>
     <div id="photoSections" style="display:none;">
       <div class="photo-section">
@@ -804,6 +814,7 @@ let contractorInfo=loadContractorInfo();
 let jobPhotos=[];
 let receipts=[];
 let pendingPhotoChipMsg=null; // tracks in-conversation receipt photo capture
+let awaitingPhotoChoice=false; // true while the photo-prompt chips are showing and no choice has been made yet
 
 function loadClients(){try{return JSON.parse(localStorage.getItem("alfonso_clients")||"[]");}catch(e){return[];}}
 function saveClients(){try{localStorage.setItem("alfonso_clients",JSON.stringify(savedClients));}catch(e){}}
@@ -892,7 +903,7 @@ JOB ADDRESS: ${isGeneric?`Ask "${lang==="es"?"¿Cuál es la dirección del traba
 FLOW — ONE question at a time:
 ${flowStep1}
 ${jobAddressStepNum}. ${isGeneric?`Ask for the job address: "${lang==="es"?"¿Cuál es la dirección del trabajo?":"What's the job address?"}" The app will guide the user through entering it step by step.`:`Ask for the job address. Do NOT list addresses or streets in your response — just ask "${lang==="es"?"¿En qué dirección fue el trabajo?":"Which address was the job at?"}" The app will show address buttons.`}
-${invoiceType!=="materials"?`5. What work did you perform? Ask ONE TASK AT A TIME, in ${lang==="es"?"Spanish":"English"} (e.g. ${lang==="es"?'"¿Cuál fue la primera tarea y el precio?" luego "¿Alguna otra tarea? Si sí, ¿cuál y cuánto?"':'"What was the first task and price?" then "Any other tasks? If yes, what and how much?"'}). Repeat until done. Once the user says there are no more tasks, say exactly "${lang==="es"?"Listo. ¿Quieres agregar una foto del trabajo?":"Got it. Want to add a photo of the job?"}" The app will show photo buttons — wait for the user's response before continuing, then proceed to the next step.`:""}
+${invoiceType!=="materials"?`5. What work did you perform? Ask ONE TASK AT A TIME, in ${lang==="es"?"Spanish":"English"} (e.g. ${lang==="es"?'"¿Cuál fue la primera tarea y el precio?" luego "¿Alguna otra tarea? Si sí, ¿cuál y cuánto?"':'"What was the first task and price?" then "Any other tasks? If yes, what and how much?"'}). Repeat until done. Once the user says there are no more tasks, say exactly "${lang==="es"?"Listo. ¿Quieres agregar una foto del trabajo? Puedes agregarla ahora, o si prefieres, más adelante podrás regresar y agregarla al revisar la factura.":"Got it. Want to add a photo of the job? You can add it now, or you'll have a chance to go back and add it later when reviewing the invoice."}" The app will show photo buttons — wait for the user's response before continuing, then proceed to the next step.`:""}
 ${invoiceType!=="labor"?`${invoiceType==="materials"?"5":"6"}. ${lang==="es"?"¿Compraste materiales?":"Did you purchase materials?"} Walk through ONE RECEIPT AT A TIME, asking ONE QUESTION AT A TIME — do not combine multiple questions into one message, in ${lang==="es"?"Spanish":"English"}:
    a. "${lang==="es"?"¿Dónde lo compraste?":"Where did you buy it?"}" (vendor)
    b. "${lang==="es"?"¿Qué compraste?":"What did you buy?"}" (item/description)
@@ -1233,6 +1244,7 @@ function continueIncomplete(i){
 
 function resetChat(){
   messages=[];invoiceData=null;jobPhotos=[];receipts=[];lastUserText="";lastStreet="";currentOrderedBy="";invoiceType="both";convStage="invoice_type";newAddrState=null;newClientState=null;guidedAddrState=null;addedFromManager=false;showBackBtn(false);showMidSaveBtn(false);
+  showInputRow();
   setActiveNavButton(null);
   document.getElementById("chatBox").innerHTML="";
   document.getElementById("chipArea").innerHTML="";
@@ -1254,8 +1266,9 @@ let onboardingStage="lang"; // "lang" -> "invoiceLang" -> "done" — tracks prog
 function showWelcomeMessage(){
   if(onboardingStage==="lang"){
     addAIMsg(
-      "Welcome to Hablacuenta! 👋 The first thing to decide is which language you'd like the app to talk to you in. Tap ES or EN above to choose.\n\n¡Bienvenido a Hablacuenta! 👋 Lo primero es decidir en qué idioma quieres que la aplicación te hable. Toca ES o EN arriba para elegir."
+      "Welcome to Hablacuenta! 👋 The first thing to decide is which language you'd like to use when using this app. Tap ES or EN in the upper right hand corner. You can change your language selection anytime.\n\n¡Bienvenido a Hablacuenta! 👋 Lo primero es decidir en qué idioma quieres usar esta aplicación. Toca ES o EN en la esquina superior derecha. Puedes cambiar tu selección de idioma en cualquier momento."
     );
+    showWelcomeToggleGraphic();
     highlightConvLangToggle();
     document.getElementById("chipArea").innerHTML="";
     return;
@@ -1277,6 +1290,7 @@ function showWelcomeMessage(){
     "This app helps you create professional invoices just by talking — no complicated forms. Just answer the questions and the invoice gets built automatically.\n\nThe first step is entering your business information. You can enter as much or as little as you want right now — it can always be changed later.\n\nTap \"My Info\" above to get started."
   ));
   document.getElementById("chipArea").innerHTML="";
+  hideInputRow();
   highlightMyInfoNavLink();
 }
 
@@ -1334,7 +1348,7 @@ function showClientTypeChips(){
   const area=document.getElementById("chipArea");area.innerHTML="";
   ["BPLW Management",t("Otro cliente","Different client")].forEach((o,i)=>{
     const chip=document.createElement("div");
-    chip.className="chip"+(i===1?" new":"");chip.textContent=o;
+    chip.className="chip bw-chip";chip.textContent=o;
     chip.onclick=()=>{
       convStage="partner";
       area.innerHTML="";
@@ -1346,6 +1360,7 @@ function showClientTypeChips(){
 }
 function showPartnerChips(){
   const area=document.getElementById("chipArea");area.innerHTML="";
+  hideInputRow();
   BPLW_PARTNERS.forEach(p=>{
     const chip=document.createElement("div");chip.className="chip";chip.textContent=p.name;
     chip.onclick=()=>{
@@ -1397,17 +1412,21 @@ function showStreetChips(){showAddressChips();}
 function showUnitChips(street){showAddressChips();}
 function showReceiptPhotoChips(){
   const area=document.getElementById("chipArea");area.innerHTML="";
-  const photoChip=document.createElement("div");photoChip.className="chip new";
+  hideInputRow();
+  awaitingPhotoChoice=true;
+  const photoChip=document.createElement("div");photoChip.className="chip bw-chip";
   photoChip.textContent=t("📷 Tomar foto","📷 Take photo");
   photoChip.onclick=()=>{
     area.innerHTML="";
+    awaitingPhotoChoice=false;
     pendingPhotoChipMsg="📷 Photo added";
     triggerPhoto("receipt");
   };
-  const skipChip=document.createElement("div");skipChip.className="chip";
+  const skipChip=document.createElement("div");skipChip.className="chip bw-chip";
   skipChip.textContent=t("Omitir","Skip");
   skipChip.onclick=()=>{
     area.innerHTML="";
+    awaitingPhotoChoice=false;
     document.getElementById("userInput").value=t("Omitir foto","Skip photo");
     sendMsg();
   };
@@ -1415,17 +1434,21 @@ function showReceiptPhotoChips(){
 }
 function showJobPhotoChips(){
   const area=document.getElementById("chipArea");area.innerHTML="";
-  const photoChip=document.createElement("div");photoChip.className="chip new";
+  hideInputRow();
+  awaitingPhotoChoice=true;
+  const photoChip=document.createElement("div");photoChip.className="chip bw-chip";
   photoChip.textContent=t("📷 Tomar foto","📷 Take photo");
   photoChip.onclick=()=>{
     area.innerHTML="";
+    awaitingPhotoChoice=false;
     pendingPhotoChipMsg="📷 Photo added";
     triggerPhoto("job");
   };
-  const skipChip=document.createElement("div");skipChip.className="chip";
+  const skipChip=document.createElement("div");skipChip.className="chip bw-chip";
   skipChip.textContent=t("Omitir","Skip");
   skipChip.onclick=()=>{
     area.innerHTML="";
+    awaitingPhotoChoice=false;
     document.getElementById("userInput").value=t("Omitir foto","Skip photo");
     sendMsg();
   };
@@ -1440,15 +1463,47 @@ function showYesNoChips(){
   });
 }
 
-function showYearClarifyChips(label,thisYear){
+function showYearClarifyChips(missingItem,thisYear,invoiceDataRef){
   const area=document.getElementById("chipArea");area.innerHTML="";
   const chip1=document.createElement("div");chip1.className="chip new";
   chip1.textContent=t(`Sí, fue en ${thisYear}`,`Yes, it was ${thisYear}`);
-  chip1.onclick=()=>{document.getElementById("userInput").value=t(`Fue en ${thisYear}`,`It was ${thisYear}`);sendMsg();};
+  chip1.onclick=()=>{
+    area.innerHTML="";
+    missingItem.apply(thisYear);
+    const remaining=findMissingYearDates(invoiceDataRef);
+    if(remaining.length>0){
+      const next=remaining[0];
+      addAIMsg(t(
+        `Veo que la ${next.label} ("${next.value}") no incluye el año. ¿Fue en ${thisYear}, o un año diferente?`,
+        `I see the ${next.label} ("${next.value}") doesn't include a year. Was that ${thisYear}, or a different year?`
+      ));
+      showYearClarifyChips(next,thisYear,invoiceDataRef);
+      return;
+    }
+    finalizeInvoiceData(invoiceDataRef);
+  };
   const chip2=document.createElement("div");chip2.className="chip warn";
   chip2.textContent=t("Fue un año diferente","It was a different year");
-  chip2.onclick=()=>{document.getElementById("userInput").value=t("Fue un año diferente, déjame decirte cuál","It was a different year, let me tell you which");sendMsg();};
+  chip2.onclick=()=>{
+    area.innerHTML="";
+    document.getElementById("userInput").value=t(
+      `La fecha "${missingItem.value}" fue en un año diferente a ${thisYear}. Pregúntame qué año fue y usa el año completo (4 dígitos) en la fecha final.`,
+      `The date "${missingItem.value}" was in a different year than ${thisYear}. Ask me what year it was, and use the full 4-digit year in the final date.`
+    );
+    sendMsg();
+  };
   area.appendChild(chip1);area.appendChild(chip2);
+}
+
+function finalizeInvoiceData(d){
+  if(d.bill_to_phone) d.bill_to_phone=formatPhone(d.bill_to_phone);
+  if(d.new_client&&d.new_client.name){
+    if(d.new_client.phone) d.new_client.phone=formatPhone(d.new_client.phone);
+    addClient(d.new_client);
+  }
+  showPhotoSections();
+  showInvoicePreview(d);
+  addAIMsg(t("✅ ¡Listo! Agrega fotos si quieres, luego genera el PDF.","✅ Done! Add any photos, then generate your PDF."));
 }
 
 async function callClaude(userText,isRetry){
@@ -1496,17 +1551,10 @@ async function callClaude(userText,isRetry){
               `Veo que la ${first.label} ("${first.value}") no incluye el año. ¿Fue en ${thisYear}, o un año diferente?`,
               `I see the ${first.label} ("${first.value}") doesn't include a year. Was that ${thisYear}, or a different year?`
             ));
-            showYearClarifyChips(first.label, thisYear);
+            showYearClarifyChips(first,thisYear,invoiceData);
             return;
           }
-          if(invoiceData.bill_to_phone) invoiceData.bill_to_phone=formatPhone(invoiceData.bill_to_phone);
-          if(invoiceData.new_client&&invoiceData.new_client.name){
-            if(invoiceData.new_client.phone) invoiceData.new_client.phone=formatPhone(invoiceData.new_client.phone);
-            addClient(invoiceData.new_client);
-          }
-          showPhotoSections();
-          showInvoicePreview(invoiceData);
-          addAIMsg(t("✅ ¡Listo! Agrega fotos si quieres, luego genera el PDF.","✅ Done! Add any photos, then generate your PDF."));
+          finalizeInvoiceData(invoiceData);
           return;
         }
         // Check if AI is asking for confirmation — show formatted summary instead
@@ -1718,11 +1766,13 @@ function showMaterialCorrectionChips(){
 
 function showConfirmChips(){
   const area=document.getElementById("chipArea");area.innerHTML="";
-  const chip1=document.createElement("div");chip1.className="chip new";chip1.textContent=t("✅ Todo correcto","✅ Everything's correct");
-  chip1.onclick=()=>{document.getElementById("userInput").value=t("Todo correcto","Everything is correct");sendMsg();};
-  const chip2=document.createElement("div");chip2.className="chip warn";chip2.textContent=t("✏️ Continuar y corregir después","✏️ Continue, I'll fix it after");
-  chip2.onclick=()=>{document.getElementById("userInput").value=t("Continúa, lo corregiré después en la pantalla de la factura","Go ahead, I'll fix it after on the invoice screen");sendMsg();};
-  area.appendChild(chip1);area.appendChild(chip2);
+  const chipFix=document.createElement("div");chipFix.className="chip danger";chipFix.textContent=t("🔧 Corregir algo ahora","🔧 Make a correction now");
+  chipFix.onclick=()=>{document.getElementById("userInput").value=t("Corregir algo","Fix something");sendMsg();};
+  const chipDefer=document.createElement("div");chipDefer.className="chip warn";chipDefer.textContent=t("✏️ Continuar y corregir después","✏️ Continue, I'll fix it after");
+  chipDefer.onclick=()=>{document.getElementById("userInput").value=t("Continúa, lo corregiré después en la pantalla de la factura","Go ahead, I'll fix it after on the invoice screen");sendMsg();};
+  const chipCorrect=document.createElement("div");chipCorrect.className="chip new";chipCorrect.textContent=t("✅ Todo correcto","✅ Everything's correct");
+  chipCorrect.onclick=()=>{document.getElementById("userInput").value=t("Todo correcto","Everything is correct");sendMsg();};
+  area.appendChild(chipFix);area.appendChild(chipDefer);area.appendChild(chipCorrect);
 }
 
 function showPhotoSections(){
@@ -1807,6 +1857,19 @@ function formatAIText(text){
     .replace(/:\s+(\d+\.\s)/g, ':\n$1')
     .trim();
 }
+function showWelcomeToggleGraphic(){
+  const box=document.getElementById("chatBox");
+  const d=document.createElement("div");
+  d.className="msg ai";
+  d.innerHTML=`<div style="display:flex;justify-content:center;padding:10px 0;">
+    <div style="display:flex;border:1px solid #E5E7EB;border-radius:28px;overflow:hidden;">
+      <div style="padding:10px 26px;font-size:20px;font-weight:600;background:transparent;color:#888;">ES</div>
+      <div style="padding:10px 26px;font-size:20px;font-weight:600;background:#111;color:#fff;">EN</div>
+    </div>
+  </div>`;
+  box.appendChild(d);
+  box.scrollTop=box.scrollHeight;
+}
 function addAIMsg(text){
   const box=document.getElementById("chatBox");
   const d=document.createElement("div");
@@ -1856,7 +1919,28 @@ function goBack(){
   if(prev==="invoice_type") showBackBtn(false);
 }
 
+function hideInputRow(){
+  const el=document.querySelector(".input-row");
+  if(el) el.classList.add("hidden");
+}
+function showInputRow(){
+  const el=document.querySelector(".input-row");
+  if(el) el.classList.remove("hidden");
+}
+function handleNextStep(){
+  if(awaitingPhotoChoice){
+    addAIMsg(t(
+      "Primero elige si quieres agregar una foto ahora, o toca \"Omitir\" para continuar sin foto.",
+      "Please choose whether you'd like to add a photo now, or tap \"Skip\" to continue without one."
+    ));
+    return;
+  }
+  document.getElementById("userInput").focus();
+  sendMsg();
+}
 function sendMsg(){
+  showInputRow();
+  awaitingPhotoChoice=false;
   const inp=document.getElementById("userInput");const text=inp.value.trim();if(!text)return;
   lastUserText=text;
   // Unified guided address flow takes priority — it can be active alongside newClientState
@@ -2033,11 +2117,18 @@ function dateHasYear(dateStr){
   if(!dateStr) return true; // blank dates aren't this check's concern
   return /\b\d{4}\b/.test(dateStr);
 }
+function insertConfirmedYear(dateStr,year){
+  // "6/6/26" -> "6/6/2026" (replace a trailing 2-digit year)
+  const twoDigitYear=dateStr.match(/^(.*\/)(\d{2})$/);
+  if(twoDigitYear) return twoDigitYear[1]+year;
+  // No recognizable year token at all (e.g. "June 6") -> append it
+  return `${dateStr}, ${year}`;
+}
 function findMissingYearDates(d){
   const missing=[];
-  if(d.date&&!dateHasYear(d.date)) missing.push({label:"invoice date",value:d.date});
+  if(d.date&&!dateHasYear(d.date)) missing.push({label:"invoice date",value:d.date,apply:(yr)=>{d.date=insertConfirmedYear(d.date,yr);}});
   (d.materials_items||[]).forEach((item,i)=>{
-    if(item.date&&!dateHasYear(item.date)) missing.push({label:`receipt ${i+1} date (${item.vendor||item.desc||""})`,value:item.date});
+    if(item.date&&!dateHasYear(item.date)) missing.push({label:`receipt ${i+1} date (${item.vendor||item.desc||""})`,value:item.date,apply:(yr)=>{item.date=insertConfirmedYear(item.date,yr);}});
   });
   return missing;
 }
