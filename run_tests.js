@@ -751,24 +751,59 @@ async function testDateYearValidation() {
   const result4 = JSON.parse(win.eval(`JSON.stringify(findMissingYearDates({date:"May 5, 2026", materials_items:[{vendor:"A",date:"June 1, 2026",amount:10}]}))`));
   check("Returns empty array when all dates are complete", result4.length === 0);
 
-  // Integration: the backstop fires correctly when callClaude receives a final JSON with a bad date.
-  // We can't hit the real API in this sandbox, so we exercise the exact same code path the way
-  // callClaude would after parsing a reply, calling the relevant logic directly.
+  // insertConfirmedYear unit tests
+  check("insertConfirmedYear replaces a trailing 2-digit year", win.eval(`insertConfirmedYear("6/6/26", 2026)`) === "6/6/2026");
+  check("insertConfirmedYear appends the year when none is present", win.eval(`insertConfirmedYear("May 5", 2026)`) === "May 5, 2026");
+
+  // Integration: the backstop now fixes the date DETERMINISTICALLY (client-side) instead of just
+  // re-asking the AI and hoping it gets it right — this was the actual bug (Andy's reported
+  // repeating-question loop, screenshots showed "6/6/26" surviving a full round-trip confirmation).
   win.eval(`
-    invoiceData = {done:true, date:"May 5", materials_items:[], bill_to_phone:"", new_client:null};
+    invoiceData = {done:true, date:"6/6/26", materials_items:[], bill_to_phone:"", new_client:null};
     const missingYearDates = findMissingYearDates(invoiceData);
     if (missingYearDates.length > 0) {
       const first = missingYearDates[0];
       const thisYear = new Date().getFullYear();
       addAIMsg("I see the " + first.label + " (\\"" + first.value + "\\") doesn't include a year. Was that " + thisYear + ", or a different year?");
-      showYearClarifyChips(first.label, thisYear);
+      showYearClarifyChips(first, thisYear, invoiceData);
     }
   `);
   const chatHtml = win.document.getElementById("chatBox").innerHTML;
-  check("Backstop produces a clarifying message mentioning the bad date", chatHtml.includes("May 5") && chatHtml.includes("doesn't include a year"));
+  check("Backstop produces a clarifying message mentioning the bad date", chatHtml.includes("6/6/26") && chatHtml.includes("doesn't include a year"));
   const chipHtml = win.document.getElementById("chipArea").innerHTML;
   check("Year-clarify chips render with current year option", chipHtml.includes(String(new Date().getFullYear())));
   check("Year-clarify chips include a different-year option", chipHtml.toLowerCase().includes("different year"));
+
+  // Tap "Yes, it was <year>" — this must patch invoiceData.date directly and proceed straight
+  // to the invoice preview, with NO further AI round-trip required.
+  win.eval(`document.querySelector("#chipArea .chip.new").click()`);
+  const fixedDate = win.eval(`invoiceData.date`);
+  check("Tapping 'Yes' deterministically fixes the date in place", fixedDate === "6/6/2026");
+  check("The fixed date now passes dateHasYear", win.eval(`dateHasYear(invoiceData.date)`) === true);
+  const invoiceAreaHtml = win.document.getElementById("invoiceArea").innerHTML;
+  check("Flow proceeds straight to the invoice preview without another AI call", invoiceAreaHtml.length > 0);
+
+  // Chaining case: BOTH the invoice date and a receipt date are missing a year. Confirming the
+  // first must automatically surface the second, rather than silently leaving it broken.
+  const dom3 = freshDom();
+  const win3 = dom3.window;
+  await wait(300);
+  win3.eval(`
+    invoiceData = {done:true, date:"6/6/26", materials_items:[{vendor:"Home Depot",date:"6/1/26",amount:50}], bill_to_phone:"", new_client:null};
+    const missingYearDates = findMissingYearDates(invoiceData);
+    const first = missingYearDates[0];
+    const thisYear = new Date().getFullYear();
+    showYearClarifyChips(first, thisYear, invoiceData);
+  `);
+  win3.eval(`document.querySelector("#chipArea .chip.new").click()`);
+  check("After fixing the invoice date, the still-missing receipt date is now flagged next",
+    win3.document.getElementById("chatBox").innerHTML.includes("receipt 1"));
+  check("The invoice date was still correctly fixed even though a second date remained missing",
+    win3.eval(`invoiceData.date`) === "6/6/2026");
+  win3.eval(`document.querySelector("#chipArea .chip.new").click()`);
+  check("Chaining resolves the second missing date too", win3.eval(`invoiceData.materials_items[0].date`) === "6/1/2026");
+  check("Only after ALL missing dates are resolved does the flow finalize to the invoice preview",
+    win3.document.getElementById("invoiceArea").innerHTML.length > 0);
 }
 
 async function testJobAddressConfirmationDoesNotRetrigger() {
@@ -1209,7 +1244,7 @@ async function testJobPhotoPromptFlow() {
 
   // Confirm showJobPhotoChips sets up the correct click handler (triggers job-type photo capture)
   win.eval(`showJobPhotoChips()`);
-  win.eval(`document.querySelector('#chipArea .chip.new').click()`);
+  win.eval(`document.querySelector('#chipArea .chip.bw-chip').click()`);
   check("Clicking 'Take photo' sets pendingPhotoChipMsg, same mechanism as receipts", win.eval('pendingPhotoChipMsg') === "📷 Photo added");
 
   // Simulate a job photo actually being captured via handlePhoto, and confirm it resumes
@@ -1836,6 +1871,12 @@ async function testFirstTimeWelcomeAndOnboarding() {
     stage1Html.includes("Bienvenido a Hablacuenta"));
   check("Stage 1 does NOT yet mention the automatic translation feature (that's stage 2)",
     !stage1Html.toLowerCase().includes("translation"));
+  check("Stage 1 message directs the user to the upper right hand corner (not the vaguer 'above')",
+    stage1Html.includes("upper right hand corner"));
+  check("Stage 1 message tells the user their language selection can be changed anytime",
+    stage1Html.toLowerCase().includes("change your language selection anytime"));
+  check("Stage 1 shows an enlarged illustrative ES/EN toggle graphic after the welcome text",
+    stage1Html.includes(">ES<") && stage1Html.includes(">EN<") && stage1Html.includes("font-size:20px"));
   check("Stage 1 shows NO chips yet (the toggle itself is the action, not a chip)",
     win.document.getElementById("chipArea").innerHTML === "");
   const convToggleEl = win.document.getElementById("btnES").closest(".lang-toggle");
@@ -1883,6 +1924,8 @@ async function testFirstTimeWelcomeAndOnboarding() {
     win.document.getElementById("chipArea").innerHTML === "");
   check("The My Info nav link IS highlighted at stage 3",
     win.document.getElementById("navSettings").classList.contains("attn-highlight"));
+  check("The text input is hidden at stage 3 (nothing to type — tapping My Info is the only action)",
+    win.document.querySelector(".input-row").classList.contains("hidden"));
 
   // Clicking the My Info nav link should open Settings and clear its highlight
   win.eval(`document.getElementById("navSettings").click()`);
@@ -1900,6 +1943,8 @@ async function testFirstTimeWelcomeAndOnboarding() {
   check("After first-time setup, the normal invoice-type greeting now appears",
     postSetupChatHtml.includes("What type of invoice do you need"));
   check("Greeting correctly uses the newly-entered name", postSetupChatHtml.includes("Maria"));
+  check("The text input is restored once onboarding completes and normal chat resumes",
+    !win.document.querySelector(".input-row").classList.contains("hidden"));
 
   // Confirm new installs default to generic mode (not BPLW), per explicit product decision
   check("New installs default to generic mode, not BPLW", win.eval('contractorInfo.mode') === "generic");
