@@ -787,6 +787,8 @@ async function testDateYearValidation() {
   // repeating-question loop, screenshots showed "6/6/26" surviving a full round-trip confirmation).
   win.eval(`
     invoiceData = {done:true, date:"6/6/26", materials_items:[], bill_to_phone:"", new_client:null};
+    contractorInfo = {firstName:"Test", lastName:"User", businessName:"", address:"", phone:"", mode:"bplw"};
+    onboardingStage = "done";
     const missingYearDates = findMissingYearDates(invoiceData);
     if (missingYearDates.length > 0) {
       const first = missingYearDates[0];
@@ -824,6 +826,8 @@ async function testDateYearValidation() {
   await wait(300);
   win3.eval(`
     invoiceData = {done:true, date:"6/6/26", materials_items:[{vendor:"Home Depot",date:"6/1/26",amount:50}], bill_to_phone:"", new_client:null};
+    contractorInfo = {firstName:"Test", lastName:"User", businessName:"", address:"", phone:"", mode:"bplw"};
+    onboardingStage = "done";
     const missingYearDates = findMissingYearDates(invoiceData);
     const first = missingYearDates[0];
     const thisYear = new Date().getFullYear();
@@ -1390,6 +1394,8 @@ async function testMidConversationSaveAndResume() {
   // Simulate reaching the tasks stage in BPLW mode (after picking an address chip)
   win.eval(`
     contractorInfo.mode = "bplw";
+    contractorInfo.firstName = "Test";
+    onboardingStage = "done";
     invoiceType = "labor";
     messages = [{role:"user",content:"Labor Only"},{role:"assistant",content:"Which partner ordered?"}];
     currentOrderedBy = "Richard Baisz";
@@ -1512,6 +1518,32 @@ async function testMidConversationSaveAndResume() {
   check("Isolated: tapping Continue resolves awaitingPostSaveChoice", win5.eval('awaitingPostSaveChoice') === false);
   check("Isolated: tapping Continue actually restores the saved conversation stage", win5.eval('convStage') === "tasks");
   check("Isolated: the saved entry is removed from incompleteInvoices once resumed", win5.eval('incompleteInvoices.length') === 0);
+
+  // Bug fix: the two language onboarding stages (stage 1 conversation-language, stage 2
+  // invoice-language) are tap-only — selecting ES/EN in the header advances things on its own.
+  // The text input had no reason to be there, and Next Step silently did nothing if tapped.
+  const dom6 = freshDom();
+  const win6 = dom6.window;
+  await wait(300);
+  win6.eval(`onboardingStage = "lang"; showWelcomeMessage();`);
+  check("Bug fix: input is hidden on stage 1 (conversation language)",
+    win6.document.querySelector(".input-row").classList.contains("hidden"));
+  win6.eval(`handleNextStep()`);
+  check("Bug fix: tapping Next Step on stage 1 shows a helpful message instead of doing nothing",
+    win6.document.getElementById("chatBox").innerHTML.includes("Tap ES or EN above"));
+
+  win6.eval(`onboardingStage = "invoiceLang"; showWelcomeMessage();`);
+  check("Bug fix: input is hidden on stage 2 (invoice language)",
+    win6.document.querySelector(".input-row").classList.contains("hidden"));
+  win6.eval(`handleNextStep()`);
+  check("Bug fix: tapping Next Step on stage 2 also shows the helpful message",
+    (win6.document.getElementById("chatBox").innerHTML.match(/Tap ES or EN above/g) || []).length === 2);
+
+  // Confirm this interception does NOT leak into normal (non-onboarding) use of Next Step
+  win6.eval(`contractorInfo = {firstName:"Test", lastName:"User", businessName:"", address:"", phone:"", mode:"bplw"}; onboardingStage = "done"; resetChat();`);
+  win6.eval(`document.getElementById("userInput").value = "hello"; handleNextStep();`);
+  check("Bug fix: normal Next Step usage (returning user, real text) is unaffected by the onboarding interception",
+    !win6.document.getElementById("chatBox").innerHTML.includes("Tap ES or EN above,Tap ES or EN above,Tap ES or EN above"));
 }
 
 async function testIndexedDBPhotoStorage() {
