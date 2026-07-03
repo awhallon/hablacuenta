@@ -1,42 +1,56 @@
 # Hablacuenta — Handoff Notes
 
-_Last updated: 2026-07-02 (batch 2 of the day)_
+_Last updated: 2026-07-03_
 
-## Status: 10 more items built and tested, NOT YET PUSHED to GitHub
+## Status: 2 bug fixes built and tested, about to push
 
-The previous batch (12 items) plus a chip-clearing bug fix were already pushed
-earlier today (commits `c73afcd`, `f9b1c4e`, `649e263`). This is a **new**
-batch of 10 items built on top of that, sitting only in this sandbox
-(`/home/claude/index.html`, `/home/claude/run_tests.js`). Will be lost if
-this session ends before pushing. **Blocking on:** a GitHub PAT.
+Prior batches (12 items, chip-clearing fix, 10-item batch) already pushed
+(commits through f3ede2d/0e43db4/a2ad9bb). This push adds two more bug
+fixes on top.
 
-Test suite: 703 passed, 0 failed (was 676 after the last push).
+Test suite: 719 passed, 0 failed.
 
-## This batch's 10 items
+## This push's fixes
 
-1. Invoice-language onboarding copy tightened: "since you may have clients" → "if you have clients"
-2. Initial invoice-type greeting now explains the three choices as bullets (Labor + Materials / Labor Only / Materials Only)
-3. Text input hidden on the invoice-type screen (tap-only)
-4. Tapping "Next Step" with no invoice type selected now shows a message instead of doing nothing
-5. **Bug fix:** "Save and Finish Later" was rendering teal instead of yellow due to an undetected CSS class-name collision with an unrelated pre-existing `.action-btn-save` class used by the Settings panel. Renamed to `.action-btn-midsave` to fix.
-6. Yes/No chips now have a visible border (previously nearly invisible)
-7. The three confirm-summary buttons ("Make a correction now" / "Continue, I'll fix it after" / "Everything's correct") no longer wrap to two lines — added a compact `tight-fit` chip variant
-8. Thin black divider line added above the Back/Save/Next button row
-9. Established a general convention — red=stop/change (left), green=go forward (right), pair centered as a unit — and applied it to: Yes/No chips (No=red/left, Yes=green/right) and year-clarify chips (Different Year=red/left, Yes=green/right)
-10. Split the single "add photos, then generate PDF" step into two sequential steps: step 1 shows only the photo section with instructions that a draft PDF comes next (tapping Next Step reveals it); step 2 is the actual invoice preview with Generate PDF
+1. **Settings-save UX bug:** after saving My Info as a returning user, the
+   only exit button stayed labeled "← Back, Do Not Save" — misleading once
+   there's nothing left to discard. Now relabels to green "✓ Done" the
+   instant save succeeds, resets to red "Back, Do Not Save" when the panel
+   is freshly reopened.
+2. **Save-and-Finish-Later UX bug:** saving mid-invoice printed a
+   confirmation but never actually paused the flow — Next Step stayed live
+   and stale step-tracking flags (like awaitingPhotoChoice) never reset,
+   causing duplicate/confusing prompts if Next Step was tapped again after
+   saving. Now shows an explicit two-option choice: "Return to main
+   screen" (red, left) or "Continue working on this invoice" (green,
+   right) — Continue reuses the same tested continueIncomplete() logic
+   already used from the Uncompleted panel.
 
 ## Open questions / not yet decided
 
-- Receipt-photo AI instruction still doesn't have the "add now or later" wording that job-photo got (from the prior batch) — never confirmed whether Andy wants parity.
-- The "It was a different year" chip path is still conversational (asks the AI), not deterministic, since the app doesn't know the actual year client-side.
-- **New feature idea, not yet spec'd:** offering the on-screen invoice-preview card itself as a shareable format (image/text) for texting, as an alternative to PDF — and making it the *default* specifically for text-message sharing. Needs a design decision on exact format before it's buildable.
+- Receipt-photo AI instruction still doesn't have the "add now or later"
+  wording that job-photo got.
+- The "It was a different year" chip path is still conversational, not
+  deterministic.
+- **New feature idea, explicitly paused by Andy:** dedicated in-app
+  microphone button (Web Speech API) instead of relying on the OS
+  keyboard's mic. Known risk flagged: Web Speech API is historically
+  unreliable in iOS Safari, especially in installed-PWA mode (how Andy
+  uses the app). Andy said "not right now" — do not build until he
+  explicitly asks, and when he does, build with a graceful fallback (if
+  unsupported/fails, don't render the button — OS keyboard mic remains
+  available).
+- Invoice-preview-as-text-share-format idea — still needs a design spec
+  before buildable.
 
 ## Known deferred items (pre-existing)
 
-- Address editing from Job Addresses panel (exits to main chat rather than staying in-panel)
+- Address editing from Job Addresses panel
 - Help & Feedback panel — needs its own design session
 - Full feature-idea queue — see project memory
 
 ## Standard workflow reminder
 
-Pull latest from GitHub → edit → validate syntax with Node.js → run full test suite (`node run_tests.js`) → fix regressions → write new tests for new behavior → push all changed files (currently: `index.html`, `run_tests.js`, `HANDOFF.md`).
+Pull latest from GitHub → edit → validate syntax with Node.js → run full
+test suite (`node run_tests.js`) → fix regressions → write new tests for
+new behavior → push all changed files.
