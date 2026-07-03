@@ -1421,6 +1421,25 @@ async function testMidConversationSaveAndResume() {
   check("A confirmation message is shown after saving", chatHtml.includes("Saved"));
   check("Mid-save button hides itself immediately after saving", win.document.getElementById("midSaveBtn").style.display !== "block");
 
+  // Bug fix: previously, after saving, the app silently kept behaving as if the user were still
+  // moving forward — the Next Step button stayed live and stale flags (like awaitingPhotoChoice)
+  // never reset, causing duplicate/confusing prompts if Next Step was tapped again. Now there
+  // must be an explicit two-option choice instead.
+  check("Bug fix: awaitingPostSaveChoice is now true after saving", win.eval('awaitingPostSaveChoice') === true);
+  check("Bug fix: the input row is hidden (tap-only choice, nothing to type)",
+    win.document.querySelector(".input-row").classList.contains("hidden"));
+  const postSaveChipHtml = win.document.getElementById("chipArea").innerHTML;
+  check("Bug fix: 'Return to main screen' option is shown", postSaveChipHtml.includes("Return to main screen"));
+  check("Bug fix: 'Continue working on this invoice' option is shown", postSaveChipHtml.includes("Continue working on this invoice"));
+  check("Bug fix: Return option (red/left) appears before Continue option (green/right)",
+    postSaveChipHtml.indexOf("Return to main screen") < postSaveChipHtml.indexOf("Continue working on this invoice"));
+  check("Bug fix: tapping Next Step while the choice is pending shows a message instead of silently proceeding", (() => {
+    win.eval(`handleNextStep()`);
+    return win.document.getElementById("chatBox").innerHTML.includes("Please choose an option above");
+  })());
+  check("Bug fix: awaitingPostSaveChoice is still true after the Next Step interception (nothing was silently resolved)",
+    win.eval('awaitingPostSaveChoice') === true);
+
   // Confirm the Uncompleted list correctly labels this as an in-progress conversation, not a finished materials invoice
   win.eval(`renderIncompleteList()`);
   const incompleteHtml = win.document.getElementById("incompleteList").innerHTML;
@@ -1478,6 +1497,21 @@ async function testMidConversationSaveAndResume() {
   const oldStyleHtml = win4.document.getElementById("incompleteList").innerHTML;
   check("Old-style finished-invoice entries render the street address without a type label, and without the 'In Progress' status (since they're a different entry kind)",
     oldStyleHtml.includes("456 Old Flow") && !oldStyleHtml.includes("Materials —") && !oldStyleHtml.includes("In Progress"));
+
+  // Isolated check (own DOM, doesn't disturb the shared state other tests above depend on):
+  // tapping the "Continue" chip must actually resume via continueIncomplete(), not just clear the flag.
+  const dom5 = freshDom();
+  const win5 = dom5.window;
+  await wait(300);
+  win5.eval(`
+    convStage = "tasks"; currentOrderedBy = "Test Client"; invoiceType = "both";
+    messages.push({role:"user",content:"test"});
+    saveConversationForLater();
+  `);
+  win5.eval(`document.querySelector('#chipArea .chip.new').click()`);
+  check("Isolated: tapping Continue resolves awaitingPostSaveChoice", win5.eval('awaitingPostSaveChoice') === false);
+  check("Isolated: tapping Continue actually restores the saved conversation stage", win5.eval('convStage') === "tasks");
+  check("Isolated: the saved entry is removed from incompleteInvoices once resumed", win5.eval('incompleteInvoices.length') === 0);
 }
 
 async function testIndexedDBPhotoStorage() {
@@ -3450,6 +3484,18 @@ async function testJuly2BatchColorAndLayoutFixes() {
     (confirmHtml.match(/tight-fit/g) || []).length === 3);
   const tightFitCss = midSaveCss.match(/\.chip\.tight-fit\{([^}]*)\}/);
   check("Item 7: tight-fit class actually sets white-space:nowrap", !!tightFitCss && tightFitCss[1].includes("white-space:nowrap"));
+
+  // Bug fix: after saving My Info (returning user), there was no clear way to proceed —
+  // the exit button stayed labeled "Back, Do Not Save" even though the save already happened.
+  win.eval(`contractorInfo = {firstName:"Andrew", lastName:"Whallon", businessName:"", address:"", phone:"", mode:"bplw"}; showSettings();`);
+  check("Bug fix: button starts as red 'discard' before any save", win.document.getElementById("settingsBackBtn").classList.contains("action-btn-danger"));
+  check("Bug fix: button text starts as 'Back, Do Not Save'", win.document.getElementById("settingsBackBtn").textContent.includes("Back, Do Not Save"));
+  win.eval(`document.getElementById("setFirstName").value = "Andrew"; saveSettingsForm();`);
+  check("Bug fix: after saving (returning user), the button relabels to 'Done'", win.document.getElementById("settingsBackBtn").textContent.includes("Done"));
+  check("Bug fix: after saving, the button turns green (affirmative), not red", win.document.getElementById("settingsBackBtn").classList.contains("action-btn-affirm"));
+  check("Bug fix: the button no longer looks like a discard action", !win.document.getElementById("settingsBackBtn").classList.contains("action-btn-danger"));
+  win.eval(`showSettings()`);
+  check("Bug fix: reopening the panel resets the button back to red 'discard' state", win.document.getElementById("settingsBackBtn").classList.contains("action-btn-danger"));
 }
 
 (async () => {
