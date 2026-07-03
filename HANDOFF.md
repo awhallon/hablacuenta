@@ -1,30 +1,24 @@
 # Hablacuenta — Handoff Notes
 
-_Last updated: 2026-07-03_
+_Last updated: 2026-07-03 (batch 3)_
 
-## Status: 2 bug fixes built and tested, about to push
+## Status: 1 more bug fix built and tested, about to push
 
-Prior batches (12 items, chip-clearing fix, 10-item batch) already pushed
-(commits through f3ede2d/0e43db4/a2ad9bb). This push adds two more bug
-fixes on top.
+Prior work already pushed through commit 8c42519 (12-item batch, chip-clear
+fix, 10-item batch, settings-save fix, save-for-later fix). This push adds
+one more fix.
 
-Test suite: 719 passed, 0 failed.
+Test suite: 724 passed, 0 failed.
 
-## This push's fixes
+## This push's fix
 
-1. **Settings-save UX bug:** after saving My Info as a returning user, the
-   only exit button stayed labeled "← Back, Do Not Save" — misleading once
-   there's nothing left to discard. Now relabels to green "✓ Done" the
-   instant save succeeds, resets to red "Back, Do Not Save" when the panel
-   is freshly reopened.
-2. **Save-and-Finish-Later UX bug:** saving mid-invoice printed a
-   confirmation but never actually paused the flow — Next Step stayed live
-   and stale step-tracking flags (like awaitingPhotoChoice) never reset,
-   causing duplicate/confusing prompts if Next Step was tapped again after
-   saving. Now shows an explicit two-option choice: "Return to main
-   screen" (red, left) or "Continue working on this invoice" (green,
-   right) — Continue reuses the same tested continueIncomplete() logic
-   already used from the Uncompleted panel.
+- Both onboarding language stages (stage 1: conversation language, stage 2:
+  invoice language) are tap-only — selecting ES/EN in the header already
+  fully advances onboarding on its own (see `setLang()`/`setInvoiceLang()`).
+  The text input had no reason to be shown there, and tapping "Next Step"
+  silently did nothing (empty input). Fixed: input is now hidden on both
+  stages, and Next Step shows a helpful "Tap ES or EN above to continue"
+  message instead of silently no-op'ing.
 
 ## Open questions / not yet decided
 
@@ -32,16 +26,11 @@ Test suite: 719 passed, 0 failed.
   wording that job-photo got.
 - The "It was a different year" chip path is still conversational, not
   deterministic.
-- **New feature idea, explicitly paused by Andy:** dedicated in-app
-  microphone button (Web Speech API) instead of relying on the OS
-  keyboard's mic. Known risk flagged: Web Speech API is historically
-  unreliable in iOS Safari, especially in installed-PWA mode (how Andy
-  uses the app). Andy said "not right now" — do not build until he
-  explicitly asks, and when he does, build with a graceful fallback (if
-  unsupported/fails, don't render the button — OS keyboard mic remains
-  available).
-- Invoice-preview-as-text-share-format idea — still needs a design spec
-  before buildable.
+- **Explicitly paused by Andy:** dedicated in-app microphone button (Web
+  Speech API). Known risk: unreliable in iOS Safari / installed-PWA mode.
+  Do not build until Andy explicitly asks; build with a graceful fallback
+  when he does.
+- Invoice-preview-as-text-share-format idea — still needs a design spec.
 
 ## Known deferred items (pre-existing)
 
