@@ -1287,6 +1287,7 @@ function showWelcomeMessage(){
     showWelcomeToggleGraphic();
     highlightConvLangToggle();
     document.getElementById("chipArea").innerHTML="";
+    hideInputRow();
     return;
   }
   if(onboardingStage==="invoiceLang"){
@@ -1297,6 +1298,7 @@ function showWelcomeMessage(){
     ));
     highlightInvoiceLangToggle();
     document.getElementById("chipArea").innerHTML="";
+    hideInputRow();
     return;
   }
   // onboardingStage === "done"
@@ -1958,6 +1960,13 @@ function showInputRow(){
   if(el) el.classList.remove("hidden");
 }
 function handleNextStep(){
+  if(isFirstTimeUser() && (onboardingStage==="lang"||onboardingStage==="invoiceLang")){
+    addAIMsg(t(
+      "Toca ES o EN arriba para continuar.",
+      "Tap ES or EN above to continue."
+    ));
+    return;
+  }
   if(awaitingPostSaveChoice){
     addAIMsg(t(
       "Por favor elige una opción arriba: seguir con esta factura, o volver a la pantalla principal.",
