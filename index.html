@@ -140,6 +140,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .back-btn{width:100%;margin-top:10px;padding:10px;border-radius:12px;border:1px solid #E5E7EB;background:#fff;color:#111;cursor:pointer;font-size:14px;}
 .action-row{display:flex;gap:10px;}
 .action-btn-danger{flex:1;padding:12px;border-radius:12px;border:1.5px solid #DC2626;background:#FEF2F2;color:#B91C1C;cursor:pointer;font-size:14px;font-weight:600;}
+.action-btn-affirm{flex:1;padding:12px;border-radius:12px;border:1.5px solid #16A34A;background:#F0FDF4;color:#15803D;cursor:pointer;font-size:14px;font-weight:600;}
 .action-btn-save{flex:1;padding:12px;border-radius:12px;border:1.5px solid #1D9E75;background:#F0FDF9;color:#0F6E56;cursor:pointer;font-size:14px;font-weight:600;}
 .incomplete-item{background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:12px;margin-bottom:8px;cursor:pointer;}
 .incomplete-item:active{transform:scale(0.98);}
@@ -1077,6 +1078,10 @@ function showSettings(){
   document.getElementById("setPhone").value=contractorInfo.phone;
   document.getElementById("setMode").value=contractorInfo.mode||"bplw";
   document.getElementById("settingsSavedMsg").style.display="none";
+  const backBtn=document.getElementById("settingsBackBtn");
+  backBtn.textContent=t("← Atrás, No Guardar","← Back, Do Not Save");
+  backBtn.classList.remove("action-btn-affirm");
+  backBtn.classList.add("action-btn-danger");
 }
 function hideSettings(){
   document.getElementById("settingsPanel").style.display="none";
@@ -1114,6 +1119,10 @@ function saveSettingsForm(){
     return;
   }
   document.getElementById("settingsSavedMsg").style.display="block";
+  const backBtn=document.getElementById("settingsBackBtn");
+  backBtn.textContent=t("✓ Listo","✓ Done");
+  backBtn.classList.remove("action-btn-danger");
+  backBtn.classList.add("action-btn-affirm");
 }
 function renderHistoryList(){
   const el=document.getElementById("historyList");
@@ -1247,7 +1256,7 @@ function continueIncomplete(i){
 
 function resetChat(){
   messages=[];invoiceData=null;jobPhotos=[];receipts=[];lastUserText="";lastStreet="";currentOrderedBy="";invoiceType="both";convStage="invoice_type";newAddrState=null;newClientState=null;guidedAddrState=null;addedFromManager=false;showBackBtn(false);showMidSaveBtn(false);
-  awaitingPhotoChoice=false;awaitingInvoiceTypeChoice=false;awaitingDraftPdfStep=false;
+  awaitingPhotoChoice=false;awaitingInvoiceTypeChoice=false;awaitingDraftPdfStep=false;awaitingPostSaveChoice=false;
   showInputRow();
   setActiveNavButton(null);
   document.getElementById("chatBox").innerHTML="";
@@ -1511,6 +1520,7 @@ function showYearClarifyChips(missingItem,thisYear,invoiceDataRef){
 }
 
 let awaitingDraftPdfStep=false; // true after photos step is shown but before the draft invoice preview is revealed
+let awaitingPostSaveChoice=false; // true right after Save and Finish Later, until the user picks Continue or Return to main screen
 
 function finalizeInvoiceData(d){
   if(d.bill_to_phone) d.bill_to_phone=formatPhone(d.bill_to_phone);
@@ -1948,6 +1958,13 @@ function showInputRow(){
   if(el) el.classList.remove("hidden");
 }
 function handleNextStep(){
+  if(awaitingPostSaveChoice){
+    addAIMsg(t(
+      "Por favor elige una opción arriba: seguir con esta factura, o volver a la pantalla principal.",
+      "Please choose an option above: continue with this invoice, or return to the main screen."
+    ));
+    return;
+  }
   if(awaitingDraftPdfStep){
     awaitingDraftPdfStep=false;
     showInvoicePreview(invoiceData);
@@ -1975,6 +1992,7 @@ function sendMsg(){
   awaitingPhotoChoice=false;
   awaitingInvoiceTypeChoice=false;
   awaitingDraftPdfStep=false;
+  awaitingPostSaveChoice=false;
   const inp=document.getElementById("userInput");const text=inp.value.trim();if(!text)return;
   lastUserText=text;
   // Unified guided address flow takes priority — it can be active alongside newClientState
@@ -2482,10 +2500,27 @@ function saveConversationForLater(){
   document.getElementById("chipArea").innerHTML="";
   showBackBtn(false);showMidSaveBtn(false);
   addAIMsg(t(
-    "💾 ¡Guardado! Toca \"Uncompleted\" arriba para continuar más tarde donde lo dejaste.",
-    "💾 Saved! Tap \"Uncompleted\" at the top to pick up right where you left off."
+    "💾 ¡Guardado! ¿Qué te gustaría hacer ahora?",
+    "💾 Saved! What would you like to do now?"
   ));
+  showPostSaveChoiceChips(incompleteInvoices.length-1);
   document.getElementById("chatBox").scrollTop=document.getElementById("chatBox").scrollHeight;
+}
+
+function showPostSaveChoiceChips(savedIndex){
+  hideInputRow();
+  awaitingPostSaveChoice=true;
+  const area=document.getElementById("chipArea");area.innerHTML="";
+  const wrap=document.createElement("div");
+  wrap.style.cssText="display:flex;gap:8px;justify-content:center;width:100%;";
+  const returnChip=document.createElement("div");returnChip.className="chip danger";
+  returnChip.textContent=t("Volver a la pantalla principal","Return to main screen");
+  returnChip.onclick=()=>{awaitingPostSaveChoice=false;resetChat();};
+  const continueChip=document.createElement("div");continueChip.className="chip new";
+  continueChip.textContent=t("Seguir con esta factura","Continue working on this invoice");
+  continueChip.onclick=()=>{awaitingPostSaveChoice=false;continueIncomplete(savedIndex);};
+  wrap.appendChild(returnChip);wrap.appendChild(continueChip);
+  area.appendChild(wrap);
 }
 
 // Translates only the date and task/material description fields to invoiceLang for the final
