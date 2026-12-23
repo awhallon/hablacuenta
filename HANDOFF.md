@@ -1,13 +1,43 @@
 # Hablacuenta — Handoff Notes
 
-_Last updated: 2026-12-23 (Batch A)_
+_Last updated: 2026-12-23 (Batch B built, proposal written)_
 
-## Status: Batch A live on main (commit 262e1d8, pushed 2026-12-23). Next: Batch B.
+## Status
 
-Test suite: 767 passed, 0 failed (was 724). Batch A changed 6 old test
-expectations on purpose: 2-digit years ("5/5/26") now count as having a year
-(A3), and dates now show as M/D/YYYY (A6). Missing-year backstop tests now use
-"6/6" (no year) instead of "6/6/26".
+- **Done:** Batch A (live on main, commit 262e1d8). Batch B, all 9 items
+  (committed on branch `claude/funny-gauss-yqobkw`, NOT pushed, NOT live).
+  Server-protection proposal written below, nothing built.
+- **Next:** Andy approves pushing the branch, then separately says "update
+  main" to make it live (the site is believed to publish from main; GitHub would
+  not show the Pages setting). Then the phone checks.
+- **After that:** stop. The Backlog stays unbuilt until Andy picks from it.
+- **Waiting on Andy:** see "Open questions" (first one is about Save Invoice).
+
+Test suite: 841 passed, 0 failed (was 767). run_tests.js needs jsdom and
+fake-indexeddb@5 installed outside the repo, with NODE_PATH pointing there.
+
+Batch B notes:
+- Order after the interview: notes -> photos -> draft. The screen is held in
+  `draftStep` ("notes" / "photos" / "draft" / null) and `setDraftStep()` decides
+  what is visible. It replaced `awaitingDraftPdfStep`.
+- The AI's earlier "add a photo of the job?" question is still in the interview,
+  so on labor invoices that one comes before the notes step.
+- B1: Back now goes back one question at a time everywhere, not only at the
+  address, and works while typing a new address or waiting for a reply.
+- B6: `invoice_date` is new (day the draft was created). `date` is now only the
+  job completion date. Materials-only invoices have no completion date, and the
+  AI no longer asks what date to put on them. Invoices already in History keep
+  the date they were issued with. Both dates can be corrected on the draft.
+- B8: Share Invoice stays (blue), since only Start New Invoice was to be deleted.
+  Start a new one from History -> "+ New Invoice". Save Invoice puts the draft
+  in Uncompleted, like the old "Save - continue later" button; it is now on
+  labor-only invoices too, keeps job photos, and saving twice keeps one entry.
+- Opening a past invoice from History no longer disturbs the one in progress.
+- Old tests changed on purpose (9 checks): "Flags a missing-year invoice date",
+  "Flow proceeds straight to the photo step", "awaitingDraftPdfStep is now true"
+  and "Only after ALL missing dates are resolved..." (Suite 12, plus the Next
+  Step taps they need); the Spanish "Fecha:" label check; "single Generate PDF
+  button"; "Field selector offers Date"; and the two Item 7 "tight-fit" checks.
 
 Batch A notes:
 - A6 date format is display-only (History, preview, PDF); stored data is not
@@ -54,7 +84,7 @@ fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home sc
 7. Both AI calls read data.content[0].text. Find the text block instead, and
    show the real error.
 
-### BATCH B: rebuild (lost July 3, never pushed) — NOT STARTED
+### BATCH B: rebuild (DONE 2026-12-23 — on the branch, not pushed, not live)
 1. Back from the address step should show the address chips again.
 2. Photo step: remove the text box and move Add Job Photo into its place,
    above the black line.
@@ -69,8 +99,49 @@ fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home sc
    "Save Invoice" green. Delete "Start New Invoice".
 9. Keep the three confirm buttons on one line at equal widths.
 
-### PROPOSE ONLY (do not build)
+### PROPOSE ONLY (do not build) — PROPOSAL WRITTEN 2026-12-23, waiting on Andy
 - Stop strangers using the server and spending Andy's Anthropic credits.
+
+**The problem (read from server.js, commit 654cbe9).** `/api/chat` answers
+anyone. It checks no password, code or origin, and has no usage limit. It
+forwards whatever it is sent, so a stranger can use it as a free general AI,
+with any prompt, any size and any reply length (4096 tokens is a minimum there,
+not a maximum). Its address is in index.html, and both repos are public.
+
+**Step 1. Cap the damage (settings only, no code).** In the Anthropic Console,
+set a low monthly spend limit and turn off automatic credit reload. If the key
+is shared with anything else, give this app its own key. This limits the loss
+even if everything below fails.
+
+**Step 2. Access code per person.** The app asks once for a code, saves it on
+the phone and sends it with each request. The server refuses requests without a
+valid code. Codes live in Render's settings (for example
+`ACCESS_CODES=andy:...,alfonso:...`), never in GitHub. One person's code can be
+removed without affecting the others. The code must be typed in, not built into
+index.html, because anyone can read that file.
+
+**Step 3. Limits on the server.** Accept only the system text and messages;
+drop everything else (tools, model). Cap reply length and request size. Limit
+each code to a daily number of requests, plus slow down repeated wrong codes.
+The counter would be in memory, so it resets when Render restarts; Step 1 is the
+real ceiling.
+
+**Order of work, so the app never breaks:** (a) server accepts the new header
+and only logs missing codes, because today's server would make the browser block
+that header; (b) the app starts asking for and sending the code; (c) once both
+phones have a code, turn on refusal with a Render setting. Undo = switch that
+setting off.
+
+**Considered and not recommended:** allowing only hablacuenta.com (stops other
+websites, not scripts, which can fake it; fine as an extra); hiding the server
+address (it is visible in the page); full user accounts (far more to build).
+
+**What it does not stop:** someone who is given or steals a code, up to the
+daily limit. Losing the phone means changing that code.
+
+**Needs from Andy:** is Hablacuenta invite-only (codes work), or should strangers
+be able to sign up someday (would need accounts instead)? It also means changing
+server.js, which is currently off limits.
 
 ### BACKLOG (don't build)
 Invoice tracking, estimates, recurring-client shortcut, saved line items per
@@ -86,6 +157,19 @@ button (paused), sharing the invoice preview as a text.
 
 ## Open questions / not yet decided
 
+- **Save Invoice (B8):** it saves to Uncompleted. Should it go to History instead?
+- **Found during Batch B, not fixed (not on the list yet):**
+  - Duplicate invoice numbers: tap Share Invoice, cancel the share, then share
+    again. That invoice keeps its number, but the counter never moves, so the
+    next invoice gets the same number. Reproduced.
+  - Correcting an invoice after its PDF was made updates History only until the
+    app is closed; then the old version comes back. Reproduced.
+  - The bottom buttons (Back, Save and Finish Later, Next Step) are always in
+    English, even in Spanish.
+  - Headings on the PDF ("BILL TO", "NOTES"...) are always English, even with
+    "Invoice in ES".
+  - BPLW partners' names, emails, phones and property addresses are in
+    index.html, which is public.
 - Receipt-photo AI instruction still doesn't have the "add now or later"
   wording that job-photo got.
 - The "It was a different year" chip path is still conversational, not

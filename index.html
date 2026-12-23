@@ -85,7 +85,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .chip.warn{border-color:#F59E0B;color:#92400E;background:#FFFBEB;}
 .chip.danger{border-color:#DC2626;color:#B91C1C;background:#FEF2F2;}
 .chip.bw-chip{border:1px solid #111;}
-.chip.tight-fit{font-size:11px;padding:8px 6px;white-space:nowrap;}
+.chip-row-equal{display:flex;flex-wrap:nowrap;gap:6px;width:100%;}
+.chip-row-equal .chip{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;text-align:center;font-size:12px;line-height:1.3;padding:8px 6px;border-radius:14px;}
 .photo-section{background:#fff;border-radius:14px;border:1px solid #E5E7EB;padding:1rem;margin-top:1rem;}
 .photo-section h4{font-size:14px;font-weight:600;margin-bottom:10px;color:#111;}
 .photo-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;}
@@ -100,10 +101,20 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .invoice-preview{background:#fff;border-radius:14px;border:1px solid #E5E7EB;padding:1.25rem;margin-top:1rem;font-size:13px;line-height:1.8;color:#111;}
 .inv-label{color:#888;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;}
 .inv-sep{border:none;border-top:1px solid #F3F4F6;margin:10px 0;}
-.pdf-btn{width:100%;margin-top:10px;padding:12px;border-radius:12px;border:1.5px solid #1D9E75;background:#F0FDF9;color:#0F6E56;cursor:pointer;font-size:14px;font-weight:600;}
-.pdf-btn.mat{background:#FEFCE8;color:#854F0B;border-color:#F59E0B;}
 .text-btn{width:100%;margin-top:8px;padding:12px;border-radius:12px;border:1.5px solid #3B82F6;background:#EFF6FF;color:#1D4ED8;cursor:pointer;font-size:14px;font-weight:600;}
-.save-btn{width:100%;margin-top:8px;padding:12px;border-radius:12px;border:1.5px solid #9CA3AF;background:#F9FAFB;color:#374151;cursor:pointer;font-size:14px;font-weight:600;}
+.draft-btn{width:100%;margin-top:8px;padding:12px;border-radius:12px;cursor:pointer;font-size:14px;font-weight:600;}
+.draft-btn-correct{border:1.5px solid #DC2626;background:#FEF2F2;color:#B91C1C;}
+.draft-btn-pdf{border:1.5px solid #CA8A04;background:#FEF9C3;color:#854F0B;}
+.draft-btn-save{border:1.5px solid #16A34A;background:#F0FDF4;color:#15803D;}
+.notes-input{width:100%;min-height:90px;font-family:inherit;font-size:15px;padding:11px 15px;border-radius:12px;border:1px solid #E5E7EB;background:#fff;color:#111;outline:none;resize:vertical;}
+.notes-input:focus{border-color:#1D9E75;}
+.inv-notes{white-space:pre-wrap;overflow-wrap:anywhere;}
+#inputArea .photo-section,#inputArea .invoice-preview{margin-top:0;margin-bottom:1rem;}
+/* While a past invoice from History is open, the interview controls underneath are hidden, not changed. */
+#mainPanel.viewing-history .input-row,#mainPanel.viewing-history #notesArea,#mainPanel.viewing-history #chipArea,
+#mainPanel.viewing-history #backBtn,#mainPanel.viewing-history #midSaveBtn,#mainPanel.viewing-history #nextBtn{display:none !important;}
+#historyViewBackBtn{display:none;}
+#mainPanel.viewing-history #historyViewBackBtn{display:block;}
 .new-invoice-btn{width:100%;margin-top:1.5rem;padding:14px;border-radius:12px;border:none;background:#111;color:#fff;cursor:pointer;font-size:15px;font-weight:600;}
 .correct-btn{width:100%;margin-top:8px;padding:10px;border-radius:12px;border:1.5px solid #F59E0B;background:#FFFBEB;color:#92400E;cursor:pointer;font-size:13px;font-weight:500;}
 .edit-field-section{margin-top:14px;}
@@ -121,7 +132,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .edit-partner-row{display:flex;align-items:center;gap:8px;padding:8px;border-radius:8px;border:1px solid #E5E7EB;margin-top:4px;cursor:pointer;}
 .edit-partner-row.selected{border-color:#1D9E75;background:#F0FDF9;}
 .tag{display:inline-block;padding:2px 10px;border-radius:20px;font-size:11px;font-weight:600;margin-left:6px;}
-.tag.labor{background:#DCFCE7;color:#166534;}
 .tag.mat{background:#FEF9C3;color:#854F0B;}
 .tag.combined{background:#F5EEFF;color:#5B21B6;}
 .loading-dots{display:inline-flex;gap:4px;align-items:center;padding:4px 0;}
@@ -281,31 +291,35 @@ input[type=file]{display:none;}
   <div id="mainPanel">
     <div class="chat-box" id="chatBox"></div>
     <div id="inputArea">
+      <div id="invoiceArea"></div>
       <div class="input-row">
         <input type="text" id="userInput" placeholder="Type here..." autocomplete="off"/>
       </div>
+      <div id="notesArea" style="display:none;">
+        <textarea id="notesInput" class="notes-input" placeholder="Notes for the client (optional)"></textarea>
+      </div>
       <div class="btn-row" id="chipArea"></div>
+      <div id="photoSections" style="display:none;">
+        <div class="photo-section" id="jobPhotoSection" style="display:none;">
+          <h4 id="jobPhotoTitle">Job Photos (optional, max 8)</h4>
+          <div class="photo-grid" id="jobPhotoGrid"></div>
+          <button class="add-photo-btn" id="addJobPhotoBtn" onclick="triggerPhoto('job')">+ Add job photo</button>
+          <input type="file" id="jobPhotoInput" accept="image/*" onchange="handlePhoto('job',event)"/>
+        </div>
+        <div class="photo-section" id="receiptSection" style="display:none;">
+          <h4 id="receiptPhotoTitle">Receipt Photos</h4>
+          <div id="receiptList"></div>
+          <button class="add-photo-btn" id="addReceiptBtn" onclick="triggerPhoto('receipt')">+ Add receipt photo</button>
+          <input type="file" id="receiptPhotoInput" accept="image/*" onchange="handlePhoto('receipt',event)"/>
+        </div>
+      </div>
       <div class="action-row">
         <button id="backBtn" class="action-btn action-btn-back" onclick="goBack()" style="display:none;">← Back, Previous Step</button>
         <button id="midSaveBtn" class="action-btn action-btn-midsave" onclick="saveConversationForLater()" style="display:none;">💾 Save and Finish Later</button>
         <button id="nextBtn" class="action-btn action-btn-next" onclick="handleNextStep();">Next Step →</button>
+        <button id="historyViewBackBtn" class="action-btn action-btn-back" onclick="showHistory()">← Back to History</button>
       </div>
     </div>
-    <div id="photoSections" style="display:none;">
-      <div class="photo-section">
-        <h4 id="jobPhotoTitle">Job Photos (optional, max 8)</h4>
-        <div class="photo-grid" id="jobPhotoGrid"></div>
-        <button class="add-photo-btn" id="addJobPhotoBtn" onclick="triggerPhoto('job')">+ Add job photo</button>
-        <input type="file" id="jobPhotoInput" accept="image/*" onchange="handlePhoto('job',event)"/>
-      </div>
-      <div class="photo-section" id="receiptSection" style="display:none;">
-        <h4 id="receiptPhotoTitle">Receipt Photos</h4>
-        <div id="receiptList"></div>
-        <button class="add-photo-btn" id="addReceiptBtn" onclick="triggerPhoto('receipt')">+ Add receipt photo</button>
-        <input type="file" id="receiptPhotoInput" accept="image/*" onchange="handlePhoto('receipt',event)"/>
-      </div>
-    </div>
-    <div id="invoiceArea"></div>
   </div>
 </div>
 
@@ -396,6 +410,7 @@ function startGuidedAddress(purpose, meta){
 }
 
 function showGenericJobAddressChips(){
+  addressStepAt=messages.length;
   const savedAddrs=currentOrderedBy?getClientAddresses(currentOrderedBy):[];
   if(!savedAddrs.length){
     // No addresses saved yet for this client — go straight to the guided entry flow
@@ -916,19 +931,19 @@ ${invoiceType!=="labor"?`${invoiceType==="materials"?"5":"6"}. ${lang==="es"?"¿
    d. "${lang==="es"?"¿Cuánto costó?":"How much did it cost?"}" (amount)
    After step d, say exactly "${lang==="es"?"Listo. ¿Quieres agregar una foto de este recibo?":"Got it. Want to add a photo of this receipt?"}" The app will show photo buttons — wait for the user's response before continuing.
    After the photo step, ask "${lang==="es"?"¿Algún otro recibo para agregar ahora?":"Any other receipts to add right now?"}" If yes, repeat steps a-d and the photo step for the next receipt. If no, say "${lang==="es"?"Está bien, eso es todo por ahora. Si piensas en más recibos después, puedes guardar esta factura en la siguiente pantalla y volver para agregarlos.":"Okay, that's it for now. If you think of more receipts later, you can save this invoice on the next screen and come back to add them."}" then continue to the next step. Each detail goes into its own field (vendor, desc, date, amount) — never combine them into one string.`:""}
-${invoiceType==="both"?"7":"6"}. ${invoiceType==="materials"?(lang==="es"?`¿Qué fecha debe ir en esta factura? (por ejemplo, la fecha de hoy, o la fecha del último recibo)`:`What date should go on this invoice? (e.g. today's date, or the date of the last receipt)`):(lang==="es"?`¿Qué fecha se completó el trabajo?`:`Date work was completed?`)} If the user's answer doesn't include a year, ask "${lang==="es"?`Entendido — ¿fue este año (${new Date().getFullYear()}), o un año diferente?`:`Got it — and was that this year (${new Date().getFullYear()}), or a different year?`}" before moving on. Only proceed once the date includes a full year.
-${invoiceType==="both"?"8":"7"}. Confirm all details using exactly this layout, one field per line, never skipping or relabeling a field:
+${invoiceType!=="materials"?`${invoiceType==="both"?"7":"6"}. ${lang==="es"?`¿Qué fecha se completó el trabajo?`:`Date work was completed?`} If the user's answer doesn't include a year, ask "${lang==="es"?`Entendido — ¿fue este año (${new Date().getFullYear()}), o un año diferente?`:`Got it — and was that this year (${new Date().getFullYear()}), or a different year?`}" before moving on. Only proceed once the date includes a full year. This is the job completion date, NOT the invoice date.\n`:""}Never ask what date should go on the invoice — the app always uses the date the invoice is created.
+${invoiceType==="both"?"8":invoiceType==="labor"?"7":"6"}. Confirm all details using exactly this layout, one field per line, never skipping or relabeling a field:
 ${lang==="es"?`Cliente: [bill-to name]
 Dirección del Cliente: [bill-to address]
 Email del Cliente: [bill-to email]
 Teléfono del Cliente: [bill-to phone]
 Dirección del Trabajo: [full job address]
-${invoiceType!=="materials"?`Trabajo Realizado: [list each task and price]\n`:""}${invoiceType!=="labor"?`Materiales Comprados: [list each receipt: vendor, item, date, amount]\n`:""}Fecha: [invoice date]`:`Client: [bill-to name]
+${invoiceType!=="materials"?`Trabajo Realizado: [list each task and price]\n`:""}${invoiceType!=="labor"?`Materiales Comprados: [list each receipt: vendor, item, date, amount]\n`:""}${invoiceType!=="materials"?`Fecha de Terminación: [date the work was completed]`:""}`:`Client: [bill-to name]
 Client Address: [bill-to address]
 Client Email: [bill-to email]
 Client Phone: [bill-to phone]
 Job Address: [full job address]
-${invoiceType!=="materials"?`Work Performed: [list each task and price]\n`:""}${invoiceType!=="labor"?`Materials Purchased: [list each receipt: vendor, item, date, amount]\n`:""}Date: [invoice date]`}
+${invoiceType!=="materials"?`Work Performed: [list each task and price]\n`:""}${invoiceType!=="labor"?`Materials Purchased: [list each receipt: vendor, item, date, amount]\n`:""}${invoiceType!=="materials"?`Date Completed: [date the work was completed]`:""}`}
 Do not combine or substitute fields — the Client Address field must be the client's billing address, never their email or phone. ${invoiceType!=="labor"?(lang==="es"?`Después del resumen, recuerda al usuario: "Recuerda, puedes guardar esta factura y agregar más recibos más tarde si lo necesitas." `:`After the summary, remind the user: "Remember, you can save this invoice and add more receipts later if you need to." `):""}Then ask ${lang==="es"?`"¿Todo se ve correcto, o quieres corregir algo?"`:`"Does everything look correct, or do you want to fix something?"`}
 
 CORRECTION HANDLING: Once you have collected all the information and the user confirms ("everything's correct") OR says something needs fixing, respond with the final JSON immediately either way — do NOT ask which field needs fixing, do NOT list fields as a numbered menu, and do NOT have a back-and-forth about what to correct. The app itself provides a dedicated, fully interactive editor for every field (client, address, date, tasks, materials) once the structured invoice is built — corrections happen there, never in this conversation. Your only job is to get the data into the JSON; let the app handle any fixing afterward.
@@ -937,7 +952,7 @@ YEAR CLARIFICATION: If the app tells you a date is missing a year and asks the u
 - Make only the requested change, keep everything else the same.
 
 When you have EVERYTHING respond ONLY with valid JSON:
-{"done":true,"client_type":"${isGeneric?"generic":"bplw"}","bill_to_name":"${isGeneric?"CLIENT NAME":"BPLW Management"}","bill_to_address":"${isGeneric?"CLIENT ADDRESS":"PO Box 9395, Long Beach CA 90810"}","bill_to_email":"EMAIL","bill_to_phone":"PHONE","ordered_by":${isGeneric?'""':'"NAME"'},"job_address":"FULL ADDRESS","work_items":[{"desc":"x","amount":0}],"materials_items":[{"vendor":"x","desc":"x","date":"x","amount":0}],"date":"DATE","has_materials":${invoiceType!=="labor"},"has_labor":${invoiceType!=="materials"},"new_client":null}`;
+{"done":true,"client_type":"${isGeneric?"generic":"bplw"}","bill_to_name":"${isGeneric?"CLIENT NAME":"BPLW Management"}","bill_to_address":"${isGeneric?"CLIENT ADDRESS":"PO Box 9395, Long Beach CA 90810"}","bill_to_email":"EMAIL","bill_to_phone":"PHONE","ordered_by":${isGeneric?'""':'"NAME"'},"job_address":"FULL ADDRESS","work_items":[{"desc":"x","amount":0}],"materials_items":[{"vendor":"x","desc":"x","date":"x","amount":0}],"date":"${invoiceType!=="materials"?"DATE WORK WAS COMPLETED":""}","has_materials":${invoiceType!=="labor"},"has_labor":${invoiceType!=="materials"},"new_client":null}`;
 }
 
 function applyStaticTranslations(){
@@ -960,6 +975,13 @@ function applyStaticTranslations(){
   set("historyTitle","Historial de Facturas","Invoice History");
   set("historyDesc","Cada factura que has completado y compartido o descargado. Toca una para verla o generarla de nuevo.","Every invoice you've completed and shared or downloaded. Tap one to view or generate it again.");
   set("historyNewInvoiceBtn","+ Nueva Factura","+ New Invoice");
+  set("historyViewBackBtn","← Volver al Historial","← Back to History");
+  set("jobPhotoTitle","Fotos del trabajo (máx 8, opcional)","Job Photos (optional, max 8)");
+  set("addJobPhotoBtn","+ Agregar foto del trabajo","+ Add job photo");
+  set("receiptPhotoTitle","Fotos de Recibos","Receipt Photos");
+  set("addReceiptBtn","+ Agregar foto de recibo","+ Add receipt photo");
+  const notesEl=document.getElementById("notesInput");
+  if(notesEl) notesEl.placeholder=t("Notas para el cliente (opcional)","Notes for the client (optional)");
   set("historyBackBtn","← Atrás, No Se Perderá Información","← Back, No Data Will Be Lost");
   set("settingsTitle","Información de mi Negocio","My Business Information");
   set("settingsDesc","Esto aparece como \"De\" en cada factura que crees en este dispositivo.","This appears as the \"From\" on every invoice you create on this device.");
@@ -1013,7 +1035,8 @@ function setInvoiceLang(l){
   // Does NOT reset the conversation — this only affects how the final PDF gets translated
   // when generated. Update the invoice preview (if one is showing) so the language-mismatch
   // notice reflects the new setting immediately.
-  if(invoiceData) showInvoicePreview(invoiceData);
+  if(historyView) showInvoicePreview(invoiceData,historyView.invNum);
+  else if(invoiceData&&draftStep!=="notes"&&draftStep!=="photos") showInvoicePreview(invoiceData);
 }
 
 const ALL_PANEL_IDS=["mainPanel","managerPanel","incompletePanel","historyPanel","settingsPanel","addressManagerPanel"];
@@ -1025,6 +1048,7 @@ function setActiveNavButton(navBtnId){
   });
 }
 function hideAllPanels(){
+  closeHistoryView();
   ALL_PANEL_IDS.forEach(id=>{
     const el=document.getElementById(id);
     if(el)el.style.display="none";
@@ -1060,6 +1084,7 @@ function showHistory(){
   renderHistoryList();
 }
 function hideHistory(){
+  closeHistoryView();
   document.getElementById("historyPanel").style.display="none";
   document.getElementById("mainPanel").style.display="block";
   setActiveNavButton(null);
@@ -1152,7 +1177,7 @@ function renderHistoryList(){
   const shown=ordered.slice(0,historyShownCount);
   let html=shown.map(({h,i})=>{
     const d=h.invoiceData;
-    const dateStr=formatDisplayDate(d.date||"");
+    const dateStr=formatDisplayDate(invoiceDateOf(d));
     const customer=d.ordered_by||d.bill_to_name||"";
     const street=historyStreetWithUnit(d.job_address||"");
     const laborTotal=(d.work_items||[]).reduce((s,item)=>s+parseFloat(item.amount||0),0);
@@ -1172,6 +1197,17 @@ function showMoreHistory(){
   historyShownCount+=HISTORY_PAGE_SIZE;
   renderHistoryList();
 }
+// Opening a past invoice borrows the same globals the invoice in progress uses. Keep that
+// invoice's state here so closing the History view puts it back exactly as it was.
+let historyView=null;
+function closeHistoryView(){
+  if(!historyView) return;
+  const v=historyView;historyView=null;
+  document.getElementById("mainPanel").classList.remove("viewing-history");
+  invoiceData=v.invoiceData;receipts=v.receipts;jobPhotos=v.jobPhotos;invoiceType=v.invoiceType;
+  document.getElementById("invoiceArea").innerHTML=v.invoiceHtml;
+  setPhotoSections(v.showJob,v.showReceipts);
+}
 function startNewInvoiceFromHistory(){
   hideHistory();
   resetChat();
@@ -1179,15 +1215,15 @@ function startNewInvoiceFromHistory(){
 function viewHistoryInvoice(i){
   const h=invoiceHistory[i];
   hideHistory();
+  historyView={invoiceData,receipts,jobPhotos,invoiceType,invNum:h.invNum,
+    invoiceHtml:document.getElementById("invoiceArea").innerHTML,
+    showJob:isShown("jobPhotoSection"),showReceipts:isShown("receiptSection")};
+  document.getElementById("mainPanel").classList.add("viewing-history");
   invoiceData=h.invoiceData;
   receipts=h.receipts||[];
   jobPhotos=h.jobPhotos||[];
   invoiceType=h.type;
-  if(h.type==="materials"||h.type==="both"){
-    document.getElementById("photoSections").style.display="block";
-    document.getElementById("receiptSection").style.display="block";
-    renderReceipts();
-  }
+  setPhotoSections(false,h.type==="materials"||h.type==="both");
   showInvoicePreview(invoiceData,h.invNum);
   addAIMsg(`Viewing invoice #${h.invNum} for ${h.invoiceData.job_address}. You can re-share or re-download the PDF below.`);
 }
@@ -1253,19 +1289,18 @@ function continueIncomplete(i){
       return;
     }
     document.getElementById("chatBox").innerHTML="";
-    messages.forEach(m=>{
+    const resumedMarks={0:0};
+    messages.forEach((m,n)=>{
       if(m.role==="user") addUserMsg(m.content);
       else addAIMsg(m.content);
+      resumedMarks[n+1]=document.getElementById("chatBox").children.length;
     });
-    if(invoiceType!=="labor"){
-      document.getElementById("photoSections").style.display="block";
-      document.getElementById("receiptSection").style.display="block";
-      renderReceipts();
-    }
-    if(jobPhotos.length){
-      document.getElementById("photoSections").style.display="block";
-      renderJobPhotos();
-    }
+    bubbleMarks=resumedMarks;
+    addressStepAt=inv.addressStepAt!==undefined?inv.addressStepAt:-1;
+    carriedNotes="";
+    setDraftStep(null);
+    document.getElementById("invoiceArea").innerHTML="";
+    setPhotoSections(jobPhotos.length>0,invoiceType!=="labor");
     showBackBtn(convStage!=="invoice_type");
     showMidSaveBtn(["street","unit","tasks","confirm","correction","yesno"].includes(convStage));
     incompleteInvoices.splice(i,1);saveIncomplete();
@@ -1275,32 +1310,37 @@ function continueIncomplete(i){
     ),false);
     return;
   }
-  // Restore state and go straight to receipt adding
+  // A finished draft: reopen it as a draft.
   invoiceData=inv.invoiceData;
-  receipts=inv.receipts||[];
-  invoiceType="materials";
-  document.getElementById("photoSections").style.display="block";
-  document.getElementById("receiptSection").style.display="block";
-  renderReceipts();
-  showInvoicePreview(invoiceData);
+  receipts=[...(inv.receipts||[])];
+  jobPhotos=[...(inv.jobPhotos||[])];
+  // Entries saved before invoiceType was stored could only be materials or combined invoices.
+  invoiceType=inv.invoiceType||(hasLaborLines(invoiceData)?"both":"materials");
+  setInvoiceDates(invoiceData,inv.saved_at);
+  carriedNotes=invoiceData.notes||"";
+  draftFromSaved=true;
+  stepMarks={};
+  document.getElementById("chatBox").innerHTML="";
   addAIMsg(t(
-    `Continuando la factura de materiales para ${inv.job_address}. Puedes editar cualquier parte de la factura, agregar recibos, o generar el PDF.`,
-    `Continuing materials invoice for ${inv.job_address}. You can edit any part of the invoice, add more receipts, or generate the PDF.`
+    `Continuando la factura para ${inv.job_address}. Puedes editar cualquier parte de la factura o generar el PDF. Toca "Atrás" para agregar fotos.`,
+    `Continuing the invoice for ${inv.job_address}. You can edit any part of the invoice or view the PDF. Tap "Back" to add photos.`
   ));
+  showInvoicePreview(invoiceData);
 }
 
 function resetChat(){
-  messages=[];invoiceData=null;jobPhotos=[];receipts=[];lastUserText="";lastStreet="";currentOrderedBy="";invoiceType="both";convStage="invoice_type";newAddrState=null;newClientState=null;guidedAddrState=null;addedFromManager=false;showBackBtn(false);showMidSaveBtn(false);
-  awaitingPhotoChoice=false;awaitingInvoiceTypeChoice=false;awaitingDraftPdfStep=false;awaitingPostSaveChoice=false;
-  showInputRow();
+  chatTurn++;
+  messages=[];lastUserText="";lastStreet="";currentOrderedBy="";convStage="invoice_type";newAddrState=null;newClientState=null;guidedAddrState=null;addedFromManager=false;
+  awaitingPhotoChoice=false;awaitingInvoiceTypeChoice=false;awaitingPostSaveChoice=false;
+  closeHistoryView();
+  invoiceData=null;jobPhotos=[];receipts=[];invoiceType="both";
+  pendingPhotoChipMsg=null;carriedNotes="";draftFromSaved=false;stepMarks={};bubbleMarks={};addressStepAt=-1;
+  setDraftStep(null);
+  showBackBtn(false);showMidSaveBtn(false);
   setActiveNavButton(null);
   document.getElementById("chatBox").innerHTML="";
   document.getElementById("chipArea").innerHTML="";
   document.getElementById("invoiceArea").innerHTML="";
-  document.getElementById("photoSections").style.display="none";
-  document.getElementById("jobPhotoGrid").innerHTML="";
-  document.getElementById("receiptList").innerHTML="";
-  document.getElementById("receiptSection").style.display="none";
   if(isFirstTimeUser()){
     showWelcomeMessage();
     return;
@@ -1440,6 +1480,7 @@ function showSavedClientChips(){
   area.appendChild(nc);
 }
 function showAddressChips(){
+  addressStepAt=messages.length;
   const area=document.getElementById("chipArea");area.innerHTML="";
   const addresses=getClientAddresses(currentOrderedBy);
   addresses.forEach(addr=>{
@@ -1574,7 +1615,12 @@ function showAIYearQuestionChips(){
   area.appendChild(wrap);
 }
 
-let awaitingDraftPdfStep=false; // true after photos step is shown but before the draft invoice preview is revealed
+// After the interview the app walks through three screens of its own: "notes" -> "photos" -> "draft".
+// null means the interview is still running (or nothing has started).
+let draftStep=null;
+let draftFromSaved=false; // true when the draft was reopened from Uncompleted, so there is no interview behind it
+let carriedNotes=""; // keeps the job notes if the user goes Back into the interview and finishes it again
+let stepMarks={}; // how many chat bubbles were showing when each of those screens opened (for Back)
 let awaitingPostSaveChoice=false; // true right after Save and Finish Later, until the user picks Continue or Return to main screen
 
 function finalizeInvoiceData(d){
@@ -1583,11 +1629,92 @@ function finalizeInvoiceData(d){
     if(d.new_client.phone) d.new_client.phone=formatPhone(d.new_client.phone);
     addClient(d.new_client);
   }
-  showPhotoSections();
-  awaitingDraftPdfStep=true;
+  setInvoiceDates(d);
+  if(carriedNotes) d.notes=carriedNotes;
+  pendingPhotoChipMsg=null;
+  draftFromSaved=false;
+  stepMarks={};
+  showNotesStep();
+}
+
+function hasLaborLines(d){return !!(d&&d.work_items&&d.work_items.length>0);}
+function todayDate(when){
+  const n=when?new Date(when):new Date();
+  return `${n.getMonth()+1}/${n.getDate()}/${n.getFullYear()}`;
+}
+// The invoice date is the day the invoice was created. "date" is the day the job was completed;
+// a materials-only invoice has none. savedAt is only passed for drafts saved before invoice_date
+// existed: a materials draft keeps the date its user picked, a labor draft was created when saved.
+function setInvoiceDates(d,savedAt){
+  const materialsOnly=invoiceType==="materials";
+  if(!d.invoice_date) d.invoice_date=(savedAt&&(materialsOnly||d.assignedInvNum)&&d.date)||todayDate(savedAt);
+  if(materialsOnly) d.date="";
+}
+// Invoices already in History from before invoice_date existed keep showing the date they were issued with.
+function invoiceDateOf(d){return d.invoice_date||d.date||"";}
+function completionDateOf(d){return d.invoice_date?(d.date||""):"";}
+
+function isShown(id){
+  return document.getElementById("photoSections").style.display!=="none"&&document.getElementById(id).style.display!=="none";
+}
+function setPhotoSections(showJob,showReceipts){
+  document.getElementById("photoSections").style.display=(showJob||showReceipts)?"block":"none";
+  document.getElementById("jobPhotoSection").style.display=showJob?"block":"none";
+  document.getElementById("receiptSection").style.display=showReceipts?"block":"none";
+  renderJobPhotos();
+  renderReceipts();
+}
+// Shows only what belongs on the given screen.
+function setDraftStep(step){
+  draftStep=step;
+  document.getElementById("chipArea").innerHTML="";
+  document.getElementById("notesArea").style.display=step==="notes"?"block":"none";
+  if(step) hideInputRow(); else showInputRow();
+  document.getElementById("nextBtn").style.display=step==="draft"?"none":"block";
+  if(step!=="draft") document.getElementById("invoiceArea").innerHTML="";
+  const hasMat=!!invoiceData&&(invoiceData.has_materials||invoiceType==="materials");
+  const hasLabor=!!invoiceData&&(invoiceData.has_labor||invoiceType==="labor"||invoiceType==="both");
+  setPhotoSections(step==="photos"&&hasLabor,(step==="photos"||step==="draft")&&hasMat);
+  if(step){showBackBtn(true);showMidSaveBtn(step!=="draft");}
+}
+// Going Back removes the chat bubbles that were added since that screen first opened.
+function openStep(step,isBack){
+  if(isBack) trimBubbles(stepMarks[step]);
+  stepMarks[step]=document.getElementById("chatBox").children.length;
+  setDraftStep(step);
+}
+function trimBubbles(count){
+  if(count===undefined) return;
+  const box=document.getElementById("chatBox");
+  while(box.children.length>count) box.lastElementChild.remove();
+}
+function showNotesStep(isBack){
+  openStep("notes",isBack);
+  document.getElementById("notesInput").value=invoiceData.notes||"";
   addAIMsg(t(
-    "✅ ¡Listo! Agrega tus fotos abajo si quieres. Luego toca \"Siguiente Paso\" para generar un PDF de prueba — podrás hacer cambios antes de enviarlo.",
-    "✅ Done! Add any photos below if you'd like. Then tap \"Next Step\" to generate a draft PDF — you'll be able to make any changes before sending it."
+    "✅ ¡Listo! ¿Quieres agregar notas a la factura? Es opcional. El cliente las verá en la factura. Escríbelas abajo y toca \"Siguiente Paso\", o toca \"Omitir\".",
+    "✅ Done! Want to add any notes to the invoice? This is optional. The client will see them on the invoice. Type them below and tap \"Next Step\", or tap \"Skip\"."
+  ));
+  const chip=document.createElement("div");chip.className="chip";
+  chip.textContent=t("Omitir, sin notas","Skip, no notes");
+  chip.onclick=()=>{document.getElementById("notesInput").value="";submitNotes();};
+  document.getElementById("chipArea").appendChild(chip);
+}
+function keepTypedNotes(){
+  const notes=document.getElementById("notesInput").value.trim();
+  invoiceData.notes=notes;
+  carriedNotes=notes;
+}
+function submitNotes(){
+  keepTypedNotes();
+  if(invoiceData.notes) addUserMsg(invoiceData.notes);
+  showPhotoStep();
+}
+function showPhotoStep(isBack){
+  openStep("photos",isBack);
+  addAIMsg(t(
+    "📷 Agrega fotos abajo si quieres. Luego toca \"Siguiente Paso\" para ver el borrador de tu factura. Podrás hacer cambios antes de enviarla.",
+    "📷 Add photos below if you'd like. Then tap \"Next Step\" to see your invoice draft. You'll be able to make changes before sending it."
   ));
 }
 
@@ -1620,13 +1747,21 @@ function describeFetchError(e,seconds){
   return (e&&e.message)||t("Falló la conexión","Connection failed");
 }
 
+function isConfirmQuestion(reply){
+  const lower=reply.toLowerCase();
+  return ["confirm","everything correct","look correct","need to be fixed","todo correcto","se ve correcto","corregir algo"].some(p=>lower.includes(p));
+}
+
+let chatTurn=0; // changes on every send, Back and reset, so a reply to an abandoned question is ignored
 async function callClaude(userText,isRetry){
+  const turn=++chatTurn;
   if(!isRetry) messages.push({role:"user",content:userText});
   showTyping();
   document.getElementById("chipArea").innerHTML="";
   for(let attempt=0;attempt<3;attempt++){
     try{
       if(attempt>0) await new Promise(r=>setTimeout(r,5000*attempt));
+      if(turn!==chatTurn) return;
       const controller=new AbortController();
       const timeoutId=setTimeout(()=>controller.abort(),45000);
       const res=await fetch("https://alfonso-invoice-api.onrender.com/api/chat",{
@@ -1638,6 +1773,7 @@ async function callClaude(userText,isRetry){
       clearTimeout(timeoutId);
       if(!res.ok){const errMsg=await httpErrorMessage(res);if((res.status===429||res.status===529)&&attempt<2){await new Promise(r=>setTimeout(r,3000*(attempt+1)));continue;}throw new Error(errMsg);}
       const data=await res.json();
+      if(turn!==chatTurn) return;
       let reply=extractReplyText(data);
       removeTyping();
       // The AI is instructed to ask a year-clarification question when a date is missing a year.
@@ -1657,6 +1793,8 @@ async function callClaude(userText,isRetry){
         const jm=reply.match(/\{[\s\S]*"done"\s*:\s*true[\s\S]*\}/);
         if(jm){
           invoiceData=JSON.parse(jm[0]);
+          // A materials-only invoice has no completion date, so never ask the user to fix one.
+          if(invoiceType==="materials") invoiceData.date="";
           const missingYearDates=findMissingYearDates(invoiceData);
           if(missingYearDates.length>0){
             const first=missingYearDates[0];
@@ -1672,17 +1810,19 @@ async function callClaude(userText,isRetry){
           return;
         }
         // Check if AI is asking for confirmation — show formatted summary instead
-        if(reply.toLowerCase().includes("confirm") || reply.toLowerCase().includes("everything correct") || reply.toLowerCase().includes("look correct") || reply.toLowerCase().includes("need to be fixed") || reply.toLowerCase().includes("confirmar") || reply.toLowerCase().includes("todo correcto") || reply.toLowerCase().includes("se ve correcto") || reply.toLowerCase().includes("corregir algo")){
+        if(isConfirmQuestion(reply)){
           // Try to extract data from conversation and show formatted summary
           showFormattedSummary(reply);
+          markBubbles();
           setTimeout(()=>showConfirmChips(), 100);
           return;
         }
       }catch(e){}
       addAIMsg(reply);
+      markBubbles();
       setTimeout(()=>smartChips(reply), 100);
       return;
-    }catch(e){if(attempt===2){removeTyping();showError(describeFetchError(e,45));return;}}
+    }catch(e){if(turn!==chatTurn) return;if(attempt===2){removeTyping();showError(describeFetchError(e,45));return;}}
   }
 }
 
@@ -1884,23 +2024,17 @@ function showMaterialCorrectionChips(){
 
 function showConfirmChips(){
   const area=document.getElementById("chipArea");area.innerHTML="";
-  const chipFix=document.createElement("div");chipFix.className="chip danger tight-fit";chipFix.textContent=t("🔧 Corregir algo ahora","🔧 Make a correction now");
+  const chipFix=document.createElement("div");chipFix.className="chip danger";chipFix.textContent=t("🔧 Corregir algo ahora","🔧 Make a correction now");
   chipFix.onclick=()=>{document.getElementById("userInput").value=t("Corregir algo","Fix something");sendMsg();};
-  const chipDefer=document.createElement("div");chipDefer.className="chip warn tight-fit";chipDefer.textContent=t("✏️ Continuar y corregir después","✏️ Continue, I'll fix it after");
+  const chipDefer=document.createElement("div");chipDefer.className="chip warn";chipDefer.textContent=t("✏️ Continuar y corregir después","✏️ Continue, I'll fix it after");
   chipDefer.onclick=()=>{document.getElementById("userInput").value=t("Continúa, lo corregiré después en la pantalla de la factura","Go ahead, I'll fix it after on the invoice screen");sendMsg();};
-  const chipCorrect=document.createElement("div");chipCorrect.className="chip new tight-fit";chipCorrect.textContent=t("✅ Todo correcto","✅ Everything's correct");
+  const chipCorrect=document.createElement("div");chipCorrect.className="chip new";chipCorrect.textContent=t("✅ Todo correcto","✅ Everything's correct");
   chipCorrect.onclick=()=>{document.getElementById("userInput").value=t("Todo correcto","Everything is correct");sendMsg();};
-  area.appendChild(chipFix);area.appendChild(chipDefer);area.appendChild(chipCorrect);
+  const row=document.createElement("div");row.className="chip-row-equal";
+  row.appendChild(chipFix);row.appendChild(chipDefer);row.appendChild(chipCorrect);
+  area.appendChild(row);
 }
 
-function showPhotoSections(){
-  document.getElementById("photoSections").style.display="block";
-  const hasMat=invoiceData&&(invoiceData.has_materials||invoiceType==="materials");
-  document.getElementById("receiptSection").style.display=hasMat?"block":"none";
-  const hasLabor=invoiceData&&(invoiceData.has_labor||invoiceType==="labor"||invoiceType==="both");
-  document.getElementById("jobPhotoTitle").textContent=t("Fotos del trabajo (máx 8, opcional)","Job Photos (optional, max 8)");
-  if(!hasLabor) document.getElementById("photoSections").querySelector('.photo-section').style.display="none";
-}
 function triggerPhoto(type){document.getElementById(type==="job"?"jobPhotoInput":"receiptPhotoInput").click();}
 function handlePhoto(type,event){
   const file=event.target.files[0];if(!file)return;
@@ -1940,9 +2074,13 @@ function handlePhoto(type,event){
   };
   reader.readAsDataURL(file);event.target.value="";
 }
+let jobPhotoRender=0,receiptRender=0;
 async function renderJobPhotos(){
-  const grid=document.getElementById("jobPhotoGrid");grid.innerHTML="";
+  const grid=document.getElementById("jobPhotoGrid");
+  const run=++jobPhotoRender;
   const blobs=await getPhotoBlobs(jobPhotos);
+  if(run!==jobPhotoRender) return; // a newer render has taken over
+  grid.innerHTML="";
   jobPhotos.forEach((id,i)=>{
     const wrap=document.createElement("div");wrap.className="photo-thumb-wrap";
     const img=document.createElement("img");img.className="photo-thumb";img.src=blobs[i]||"";
@@ -1953,8 +2091,11 @@ async function renderJobPhotos(){
   document.getElementById("addJobPhotoBtn").style.display=jobPhotos.length>=8?"none":"block";
 }
 async function renderReceipts(){
-  const list=document.getElementById("receiptList");list.innerHTML="";
+  const list=document.getElementById("receiptList");
+  const run=++receiptRender;
   const blobs=await getPhotoBlobs(receipts);
+  if(run!==receiptRender) return; // a newer render has taken over
+  list.innerHTML="";
   receipts.forEach((id,i)=>{
     const div=document.createElement("div");div.className="receipt-entry";
     const header=document.createElement("div");header.className="receipt-entry-header";
@@ -2019,22 +2160,65 @@ function showMidSaveBtn(show){
   if(btn) btn.style.display=show?"block":"none";
 }
 
+// Chat bubble count after each AI reply, keyed by messages.length at that point, so Back can
+// remove everything shown since then (guided address questions included), not just two bubbles.
+let bubbleMarks={};
+let addressStepAt=-1; // messages.length when the job address question was showing, -1 if not reached
+function markBubbles(){bubbleMarks[messages.length]=document.getElementById("chatBox").children.length;}
+
 function goBack(){
+  if(draftStep==="draft"){showPhotoStep(true);return;}
+  if(draftStep==="photos"){showNotesStep(true);return;}
+  if(draftStep==="notes"){
+    keepTypedNotes();
+    if(draftFromSaved){showIncomplete();return;}
+    invoiceData=null;
+    setDraftStep(null);
+  }
+  // Part-way through typing a new address or new client: drop that entry and show its choices again.
+  if((guidedAddrState||newClientState)&&messages.length&&!addedFromManager){
+    const wasJobAddress=!newClientState;
+    guidedAddrState=null;newClientState=null;
+    // With no saved addresses there are no choices to go back to, so continue to the step before.
+    if(!wasJobAddress||contractorInfo.mode!=="generic"||getClientAddresses(currentOrderedBy).length){
+      trimBubbles(bubbleMarks[messages.length]);
+      showStepAgain();
+      return;
+    }
+  }
   if(messages.length < 2) return;
-  // Remove last user message and last AI message
-  messages.splice(-2, 2);
-  // Remove last two chat bubbles
-  const box=document.getElementById("chatBox");
-  const bubbles=box.querySelectorAll(".msg");
-  const toRemove=Math.min(2, bubbles.length);
-  for(let i=0;i<toRemove;i++) bubbles[bubbles.length-1-i].remove();
-  // Go back one stage
+  chatTurn++;
   const prev=STAGE_PREV[convStage]||"invoice_type";
-  // Reset relevant state
-  if(convStage==="street"||convStage==="tasks") currentOrderedBy="";
-  setChips(prev);
+  // Remove the last exchange. After a failed send there is only the user's half to remove.
+  // A finished-invoice reply (JSON) is never a step the user saw, so skip past it too.
+  const isUser=()=>messages[messages.length-1].role==="user";
+  do{ messages.splice(isUser()?-1:-2); }while(messages.length>1&&/"done"\s*:\s*true/.test(messages[messages.length-1].content));
+  if(bubbleMarks[messages.length]!==undefined) trimBubbles(bubbleMarks[messages.length]);
+  else if(messages.length){
+    const bubbles=document.getElementById("chatBox").querySelectorAll(".msg");
+    for(let i=0;i<Math.min(2,bubbles.length);i++) bubbles[bubbles.length-1-i].remove();
+  }
+  else trimBubbles(1); // back at the greeting
+  awaitingPhotoChoice=false;awaitingInvoiceTypeChoice=false;
+  showInputRow();
+  if(!messages.length||messages.length<addressStepAt) currentOrderedBy="";
+  if(!messages.length){setChips("invoice_type");return;}
   convStage=prev;
-  if(prev==="invoice_type") showBackBtn(false);
+  showStepAgain();
+}
+// Shows the buttons for the AI question the conversation is currently on.
+function showStepAgain(){
+  const area=document.getElementById("chipArea");area.innerHTML="";
+  const last=messages[messages.length-1].content;
+  if(messages.length===addressStepAt){
+    if(contractorInfo.mode==="generic"){convStage="client_type";showGenericJobAddressChips();}
+    else setChips("street");
+    return;
+  }
+  if(addressStepAt>=0&&messages.length>addressStepAt) convStage="tasks";
+  if(isConfirmQuestion(last)){showConfirmChips();return;}
+  smartChips(last);
+  if(!area.children.length&&["client_type","partner","street"].includes(convStage)) setChips(convStage);
 }
 
 function hideInputRow(){
@@ -2060,11 +2244,8 @@ function handleNextStep(){
     ));
     return;
   }
-  if(awaitingDraftPdfStep){
-    awaitingDraftPdfStep=false;
-    showInvoicePreview(invoiceData);
-    return;
-  }
+  if(draftStep==="notes"){submitNotes();return;}
+  if(draftStep==="photos"){showInvoicePreview(invoiceData);return;}
   if(awaitingInvoiceTypeChoice){
     addAIMsg(t(
       "Primero elige un tipo de factura: Trabajo y Materiales, Solo Trabajo, o Solo Materiales.",
@@ -2086,7 +2267,6 @@ function sendMsg(){
   showInputRow();
   awaitingPhotoChoice=false;
   awaitingInvoiceTypeChoice=false;
-  awaitingDraftPdfStep=false;
   awaitingPostSaveChoice=false;
   const inp=document.getElementById("userInput");const text=inp.value.trim();if(!text)return;
   lastUserText=text;
@@ -2302,11 +2482,15 @@ function insertConfirmedYear(dateStr,year){
 }
 function findMissingYearDates(d){
   const missing=[];
-  if(d.date&&!dateHasYear(d.date)) missing.push({label:"invoice date",value:d.date,apply:(yr)=>{d.date=insertConfirmedYear(d.date,yr);}});
+  if(d.date&&!dateHasYear(d.date)) missing.push({label:t("fecha en que se completó el trabajo","job completion date"),value:d.date,apply:(yr)=>{d.date=insertConfirmedYear(d.date,yr);}});
   (d.materials_items||[]).forEach((item,i)=>{
     if(item.date&&!dateHasYear(item.date)) missing.push({label:`receipt ${i+1} date (${item.vendor||item.desc||""})`,value:item.date,apply:(yr)=>{item.date=insertConfirmedYear(item.date,yr);}});
   });
   return missing;
+}
+
+function escapeHtml(str){
+  return String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
 
 function languageMismatchNotice(){
@@ -2326,6 +2510,16 @@ function showInvoicePreview(d,viewNum){
   const isCombined=hasLaborItems&&hasMatItems;
   const displayName=contractorDisplayName(contractorInfo);
   const notice=languageMismatchNotice();
+  const completed=completionDateOf(d);
+  const completedHtml=completed?`<div><span class="inv-label">${t("Trabajo Completado","Job Completed")}</span>&nbsp;${escapeHtml(formatDisplayDate(completed))}</div>`:"";
+  const notesHtml=d.notes?`<hr class="inv-sep">
+      <div class="inv-label">${t("Notas","Notes")}</div>
+      <div class="inv-notes">${escapeHtml(d.notes)}</div>`:"";
+  const buttonsHtml=type=>`${!viewNum?`<button class="draft-btn draft-btn-correct" onclick="showCorrectionMenu('${type}')">✏️ ${t("Algo necesita corrección","Something needs correcting")}</button>`:""}
+      <button class="draft-btn draft-btn-pdf" onclick="generatePDF('${type}',${viewNum||"null"})">📄 ${t("Ver PDF de la Factura","View Invoice PDF")}</button>
+      <button class="text-btn" onclick="shareInvoicePDF('${type}',${viewNum||"null"})">📤 ${t("Compartir Factura","Share Invoice")}</button>
+      ${!viewNum?`<button class="draft-btn draft-btn-save" onclick="saveForLater()">💾 ${t("Guardar Factura","Save Invoice")}</button>`:""}`;
+  if(!viewNum) setDraftStep("draft");
   let html="";
 
   if(isCombined){
@@ -2333,7 +2527,7 @@ function showInvoicePreview(d,viewNum){
     html+=`<div class="invoice-preview">
       ${notice}
       <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;">${t("Factura — Trabajo y Materiales","Invoice — Labor & Materials")} <span class="tag combined">${t("Trabajo y Materiales","Labor & Materials")}</span></h3>
-      <div style="font-size:12px;color:#888;">#${viewNum||laborNum} &nbsp;·&nbsp; ${formatDisplayDate(d.date)}</div>
+      <div style="font-size:12px;color:#888;">#${viewNum||d.assignedInvNum||laborNum} &nbsp;·&nbsp; ${formatDisplayDate(invoiceDateOf(d))}</div>
       <hr class="inv-sep">
       <div class="inv-label">${t("De","From")}</div><div>${displayName}<br>${contractorInfo.address}<br>${contractorInfo.phone}</div>
       <hr class="inv-sep">
@@ -2341,6 +2535,7 @@ function showInvoicePreview(d,viewNum){
       <hr class="inv-sep">
       ${d.ordered_by?`<div><span class="inv-label">${t("Ordenado Por","Ordered By")}</span>&nbsp;${d.ordered_by}</div>`:""}
       <div><span class="inv-label">${t("Dirección del Trabajo","Job Address")}</span>&nbsp;${d.job_address}</div>
+      ${completedHtml}
       <hr class="inv-sep">
       <div class="inv-label">${t("Trabajo Realizado","Work Performed")}</div>
       ${(d.work_items||[]).map(i=>`<div style="display:flex;justify-content:space-between;padding:3px 0;"><span>${i.desc}</span><span style="font-weight:600;">${fmt(i.amount)}</span></div>`).join("")}
@@ -2351,12 +2546,9 @@ function showInvoicePreview(d,viewNum){
       <div style="display:flex;justify-content:space-between;font-weight:600;padding:4px 0;border-top:1px solid #eee;margin-top:4px;"><span>${t("Subtotal — Materiales","Subtotal — Materials")}</span><span>${fmt(matTotal)}</span></div>
       <hr class="inv-sep">
       <div style="display:flex;justify-content:space-between;font-weight:700;font-size:15px;"><span>${t("Total","Total")}</span><span>${fmt(grandTotal)}</span></div>
-      ${!viewNum?`<button class="correct-btn" onclick="showCorrectionMenu('both')">✏️ ${t("Algo necesita corrección","Something needs correcting")}</button>`:""}
-      <button class="pdf-btn" onclick="generatePDF('both',${viewNum||"null"})">⬇ ${t("Generar PDF","Generate PDF")}</button>
-      <button class="text-btn" onclick="shareInvoicePDF('both',${viewNum||"null"})">📤 ${t("Compartir Factura","Share Invoice")}</button>
-      ${!viewNum?`<button class="save-btn" onclick="saveForLater()">💾 ${t("Guardar — continuar después","Save — continue later")}</button>`:""}
+      ${notesHtml}
+      ${buttonsHtml("both")}
     </div>`;
-    html+=`<button class="new-invoice-btn" onclick="resetChat()">＋ ${t("Comenzar Nueva Factura","Start New Invoice")}</button>`;
     area.innerHTML=html;
     return;
   }
@@ -2364,8 +2556,8 @@ function showInvoicePreview(d,viewNum){
   if(hasLaborItems){
     html+=`<div class="invoice-preview">
       ${notice}
-      <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;">${t("Factura — Trabajo","Invoice — Labor")} <span class="tag labor">${t("Trabajo","Labor")}</span></h3>
-      <div style="font-size:12px;color:#888;">#${viewNum||laborNum} &nbsp;·&nbsp; ${formatDisplayDate(d.date)}</div>
+      <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;">${t("Factura — Trabajo","Invoice — Labor")}</h3>
+      <div style="font-size:12px;color:#888;">#${viewNum||d.assignedInvNum||laborNum} &nbsp;·&nbsp; ${formatDisplayDate(invoiceDateOf(d))}</div>
       <hr class="inv-sep">
       <div class="inv-label">${t("De","From")}</div><div>${displayName}<br>${contractorInfo.address}<br>${contractorInfo.phone}</div>
       <hr class="inv-sep">
@@ -2373,14 +2565,14 @@ function showInvoicePreview(d,viewNum){
       <hr class="inv-sep">
       ${d.ordered_by?`<div><span class="inv-label">${t("Ordenado Por","Ordered By")}</span>&nbsp;${d.ordered_by}</div>`:""}
       <div><span class="inv-label">${t("Dirección del Trabajo","Job Address")}</span>&nbsp;${d.job_address}</div>
+      ${completedHtml}
       <hr class="inv-sep">
       <div class="inv-label">${t("Trabajo Realizado","Work Performed")}</div>
       ${(d.work_items||[]).map(i=>`<div style="display:flex;justify-content:space-between;padding:3px 0;"><span>${i.desc}</span><span style="font-weight:600;">${fmt(i.amount)}</span></div>`).join("")}
       <hr class="inv-sep">
       <div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px;"><span>${t("Total Trabajo","Total Labor")}</span><span>${fmt(laborTotal)}</span></div>
-      ${!viewNum?`<button class="correct-btn" onclick="showCorrectionMenu('labor')">✏️ ${t("Algo necesita corrección","Something needs correcting")}</button>`:""}
-      <button class="pdf-btn" onclick="generatePDF('labor',${viewNum||"null"})">⬇ ${t("Generar PDF de Trabajo","Generate Labor PDF")}</button>
-      <button class="text-btn" onclick="shareInvoicePDF('labor',${viewNum||"null"})">📤 ${t("Compartir Factura","Share Invoice")}</button>
+      ${notesHtml}
+      ${buttonsHtml("labor")}
     </div>`;
   }
 
@@ -2388,7 +2580,7 @@ function showInvoicePreview(d,viewNum){
     html+=`<div class="invoice-preview" style="margin-top:1rem;">
       ${notice}
       <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;">${t("Factura — Materiales","Invoice — Materials")} <span class="tag mat">${t("Materiales","Materials")}</span></h3>
-      <div style="font-size:12px;color:#888;">#${viewNum||matNum} &nbsp;·&nbsp; ${formatDisplayDate(d.date)}</div>
+      <div style="font-size:12px;color:#888;">#${viewNum||d.assignedInvNum||matNum} &nbsp;·&nbsp; ${formatDisplayDate(invoiceDateOf(d))}</div>
       <hr class="inv-sep">
       <div class="inv-label">${t("De","From")}</div><div>${displayName}<br>${contractorInfo.address}<br>${contractorInfo.phone}</div>
       <hr class="inv-sep">
@@ -2396,19 +2588,23 @@ function showInvoicePreview(d,viewNum){
       <hr class="inv-sep">
       ${d.ordered_by?`<div><span class="inv-label">${t("Ordenado Por","Ordered By")}</span>&nbsp;${d.ordered_by}</div>`:""}
       <div><span class="inv-label">${t("Dirección del Trabajo","Job Address")}</span>&nbsp;${d.job_address}</div>
+      ${completedHtml}
       <hr class="inv-sep">
       <div class="inv-label">${t("Materiales / Reembolso","Materials / Reimbursement")}</div>
       ${(d.materials_items||[]).map(i=>`<div style="display:flex;justify-content:space-between;padding:3px 0;"><span>${i.vendor?i.vendor+" — ":""}${i.desc}${i.date?" ("+formatDisplayDate(i.date)+")":""}</span><span style="font-weight:600;">${fmt(i.amount)}</span></div>`).join("")}
       <hr class="inv-sep">
       <div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px;"><span>${t("Total Materiales","Total Materials")}</span><span>${fmt(matTotal)}</span></div>
-      ${!viewNum?`<button class="correct-btn" onclick="showCorrectionMenu('materials')">✏️ ${t("Algo necesita corrección","Something needs correcting")}</button>`:""}
-      <button class="pdf-btn mat" onclick="generatePDF('materials',${viewNum||"null"})">⬇ ${t("Generar PDF de Materiales","Generate Materials PDF")}</button>
-      <button class="text-btn" onclick="shareInvoicePDF('materials',${viewNum||"null"})">📤 ${t("Compartir Factura","Share Invoice")}</button>
-      ${!viewNum?`<button class="save-btn" onclick="saveForLater()">💾 ${t("Guardar — continuar después","Save — continue later")}</button>`:""}
+      ${notesHtml}
+      ${buttonsHtml("materials")}
     </div>`;
   }
 
-  html+=`<button class="new-invoice-btn" onclick="resetChat()">＋ ${t("Comenzar Nueva Factura","Start New Invoice")}</button>`;
+  if(!html){
+    html=`<div class="invoice-preview">
+      <div>${t("Esta factura todavía no tiene tareas ni materiales.","This invoice has no tasks or materials yet.")}</div>
+      ${!viewNum?`<button class="draft-btn draft-btn-correct" onclick="showCorrectionMenu('${invoiceType}')">✏️ ${t("Algo necesita corrección","Something needs correcting")}</button>`:""}
+    </div>`;
+  }
   area.innerHTML=html;
 }
 
@@ -2418,11 +2614,14 @@ function showCorrectionMenu(type){
   const fields=[
     {label:t("Socio / Cliente","Partner / Client"),key:"ordered_by"},
     {label:t("Dirección del Trabajo","Job Address"),key:"job_address"},
-    {label:t("Fecha","Date"),key:"date"},
+    {label:t("Fecha de la Factura","Invoice Date"),key:"invoice_date"},
   ];
+  if(type!=="materials") fields.push({label:t("Fecha en que se Completó el Trabajo","Job Completion Date"),key:"date"});
   if(type==="labor"||type==="both") fields.push({label:t("Trabajo / Tareas","Work / Tasks"),key:"work_items"});
   if(type==="materials"||type==="both") fields.push({label:t("Materiales / Recibos","Materials / Receipts"),key:"materials_items"});
+  fields.push({label:t("Notas","Notes"),key:"notes"});
 
+  showBackBtn(false); // this screen has its own Cancel
   const area=document.getElementById("invoiceArea");
   const html=`<div class="invoice-preview">
     <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;">${t("¿Qué necesita corrección?","What needs to be corrected?")}</h3>
@@ -2443,9 +2642,13 @@ function showFieldEditor(key){
   const area=document.getElementById("invoiceArea");
   let bodyHtml="";
 
-  if(key==="date"){
-    bodyHtml=`<label class="inv-label">${t("Fecha","Date")}</label>
-      <input type="text" id="editFieldInput" class="edit-field-input" value="${(d.date||"").replace(/"/g,"&quot;")}">`;
+  if(key==="date"||key==="invoice_date"){
+    const label=key==="date"?t("Fecha en que se Completó el Trabajo","Job Completion Date"):t("Fecha de la Factura","Invoice Date");
+    bodyHtml=`<label class="inv-label">${label}</label>
+      <input type="text" id="editFieldInput" class="edit-field-input" value="${(key==="date"?(d.date||""):invoiceDateOf(d)).replace(/"/g,"&quot;")}">`;
+  } else if(key==="notes"){
+    bodyHtml=`<label class="inv-label">${t("Notas (el cliente las verá)","Notes (the client will see these)")}</label>
+      <textarea id="editFieldInput" class="notes-input" style="margin-top:4px;">${escapeHtml(d.notes||"")}</textarea>`;
   } else if(key==="job_address"){
     bodyHtml=`<label class="inv-label">${t("Dirección del Trabajo","Job Address")}</label>
       <input type="text" id="editFieldInput" class="edit-field-input" value="${(d.job_address||"").replace(/"/g,"&quot;")}">`;
@@ -2517,7 +2720,10 @@ function selectEditPartner(el){
 
 function saveFieldEdit(key){
   const d=invoiceData;
-  if(key==="date"){
+  if(key==="notes"){
+    d.notes=document.getElementById("editFieldInput").value.trim();
+    carriedNotes=d.notes;
+  } else if(key==="date"||key==="invoice_date"){
     const newDate=document.getElementById("editFieldInput").value.trim();
     if(newDate&&!dateHasYear(newDate)){
       alert(t(
@@ -2526,7 +2732,10 @@ function saveFieldEdit(key){
       ));
       return;
     }
-    d.date=newDate;
+    if(key==="invoice_date"){
+      if(!newDate){alert(t("La factura necesita una fecha.","The invoice needs a date."));return;}
+      d.invoice_date=newDate;
+    } else d.date=newDate;
   } else if(key==="job_address"){
     d.job_address=document.getElementById("editFieldInput").value.trim();
   } else if(key==="ordered_by"){
@@ -2567,27 +2776,34 @@ function saveFieldEdit(key){
   showInvoicePreview(d);
 }
 
-function saveForLater(){
-  if(!invoiceData) return;
+// Puts the draft in Uncompleted, updating its entry if it is already there. Returns the entry's
+// position in the list, or -1 if it could not be saved.
+function storeDraft(){
   const entry={
     invoiceData,
+    invoiceType,
     receipts:[...receipts],
+    jobPhotos:[...jobPhotos],
     job_address:invoiceData.job_address,
-    date:invoiceData.date,
+    date:invoiceDateOf(invoiceData),
     receipts_count:receipts.length,
     saved_at:new Date().toISOString()
   };
-  incompleteInvoices.push(entry);
-  const ok=saveIncomplete();
-  if(!ok){
-    incompleteInvoices.pop();
-    addAIMsg(t(
-      "⚠️ No se pudo guardar — probablemente porque las fotos de los recibos son demasiado grandes para el almacenamiento de este dispositivo. Intenta generar el PDF ahora en su lugar.",
-      "⚠️ Couldn't save — most likely because the receipt photos are too large for this device's storage. Try generating the PDF now instead."
-    ));
-    document.getElementById("chatBox").scrollTop=document.getElementById("chatBox").scrollHeight;
-    return;
-  }
+  const at=incompleteInvoices.findIndex(e=>e.invoiceData===invoiceData);
+  const previous=incompleteInvoices[at];
+  if(previous) incompleteInvoices[at]=entry; else incompleteInvoices.push(entry);
+  if(saveIncomplete()) return previous?at:incompleteInvoices.length-1;
+  if(previous) incompleteInvoices[at]=previous; else incompleteInvoices.pop();
+  addAIMsg(t(
+    "⚠️ No se pudo guardar — probablemente porque las fotos de los recibos son demasiado grandes para el almacenamiento de este dispositivo. Intenta generar el PDF ahora en su lugar.",
+    "⚠️ Couldn't save — most likely because the receipt photos are too large for this device's storage. Try generating the PDF now instead."
+  ));
+  return -1;
+}
+function saveForLater(){
+  if(!invoiceData||storeDraft()<0) return;
+  const btn=document.querySelector("#invoiceArea .draft-btn-save");
+  if(btn) btn.textContent=t("✓ Factura Guardada","✓ Invoice Saved");
   addAIMsg(t(
     "💾 ¡Guardado! Toca \"Pendientes\" arriba para continuar — puedes seguir editando cualquier parte de esta factura, no solo los recibos.",
     "💾 Saved! Tap \"Uncompleted\" at the top to continue — you can still edit any part of this invoice, not just add receipts."
@@ -2598,12 +2814,22 @@ function saveForLater(){
 function saveConversationForLater(){
   // Captures raw mid-conversation state (no finished invoiceData yet) so the interview itself
   // can be paused and resumed later, not just a completed invoice waiting for more receipts.
+  if(draftStep){
+    // The interview is over (notes or photos screen), so save the draft itself.
+    if(draftStep==="notes") keepTypedNotes();
+    const at=storeDraft();
+    if(at<0) return;
+    setDraftStep(null);
+    askWhatNextAfterSave(at);
+    return;
+  }
   const entry={
     kind:"conversation",
     messages:[...messages],
     convStage,
     invoiceType,
     currentOrderedBy,
+    addressStepAt,
     contractorMode:contractorInfo.mode,
     jobPhotos:[...jobPhotos],
     receipts:[...receipts],
@@ -2621,13 +2847,17 @@ function saveConversationForLater(){
     document.getElementById("chatBox").scrollTop=document.getElementById("chatBox").scrollHeight;
     return;
   }
+  askWhatNextAfterSave(incompleteInvoices.length-1);
+}
+
+function askWhatNextAfterSave(savedIndex){
   document.getElementById("chipArea").innerHTML="";
   showBackBtn(false);showMidSaveBtn(false);
   addAIMsg(t(
     "💾 ¡Guardado! ¿Qué te gustaría hacer ahora?",
     "💾 Saved! What would you like to do now?"
   ));
-  showPostSaveChoiceChips(incompleteInvoices.length-1);
+  showPostSaveChoiceChips(savedIndex);
   document.getElementById("chatBox").scrollTop=document.getElementById("chatBox").scrollHeight;
 }
 
@@ -2660,10 +2890,11 @@ async function translateForPDF(d){
   const translated=JSON.parse(JSON.stringify(d)); // work on a copy — never mutate the original
   const toTranslate={
     date: d.date||"",
+    notes: d.notes||"",
     work_items: (d.work_items||[]).map(i=>i.desc||""),
     materials_items: (d.materials_items||[]).map(i=>i.desc||"")
   };
-  if(!toTranslate.date && toTranslate.work_items.every(s=>!s) && toTranslate.materials_items.every(s=>!s)){
+  if(!toTranslate.date && !toTranslate.notes && toTranslate.work_items.every(s=>!s) && toTranslate.materials_items.every(s=>!s)){
     return translated;
   }
   const targetLangName=invoiceLang==="es"?"Spanish":"English";
@@ -2676,8 +2907,8 @@ async function translateForPDF(d){
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({
         model:"claude-sonnet-4-5",
-        max_tokens:800,
-        system:`You translate billing invoice text from ${sourceLangName} to ${targetLangName}. Respond with ONLY a JSON object, no preamble, no markdown fences, exactly matching this shape: {"date":"...","work_items":["...","..."],"materials_items":["...","..."]}. Translate each string from ${sourceLangName} to ${targetLangName}. If a string is already in ${targetLangName} or is empty, return it unchanged. Keep array lengths and order identical to the input. Dates should be translated to a natural ${targetLangName} date format.`,
+        max_tokens:1500,
+        system:`You translate billing invoice text from ${sourceLangName} to ${targetLangName}. Respond with ONLY a JSON object, no preamble, no markdown fences, exactly matching this shape: {"date":"...","notes":"...","work_items":["...","..."],"materials_items":["...","..."]}. Translate each string from ${sourceLangName} to ${targetLangName}. If a string is already in ${targetLangName} or is empty, return it unchanged. Keep array lengths and order identical to the input, and keep line breaks in notes. Dates should be translated to a natural ${targetLangName} date format.`,
         messages:[{role:"user",content:JSON.stringify(toTranslate)}]
       }),
       signal:controller.signal
@@ -2690,6 +2921,7 @@ async function translateForPDF(d){
     if(!jm) throw new Error(t("la traducción no devolvió JSON","translation reply had no JSON"));
     const result=JSON.parse(jm[0]);
     if(result.date) translated.date=result.date;
+    if(translated.notes&&result.notes) translated.notes=result.notes;
     if(Array.isArray(result.work_items)){
       (translated.work_items||[]).forEach((item,i)=>{ if(result.work_items[i]) item.desc=result.work_items[i]; });
     }
@@ -2743,9 +2975,12 @@ async function buildPDF(type,forceNum){
     invNum=isCombined?laborNum:isLabor?laborNum:matNum;
     invoiceData.assignedInvNum=invNum;
     isFreshAssignment=true;
+    // If this draft is also in Uncompleted, store the number there too, so reopening it later
+    // doesn't give the same invoice a second number.
+    if(incompleteInvoices.some(e=>e.invoiceData===invoiceData)) saveIncomplete();
   }
   doc.setFontSize(10);doc.setFont("helvetica","normal");
-  doc.text(`Invoice #${invNum}   ·   ${parseDateParts(invoiceData.date)?formatDisplayDate(invoiceData.date):d.date}`,W-M-16,y+26,{align:"right"});
+  doc.text(`Invoice #${invNum}   ·   ${formatDisplayDate(invoiceDateOf(invoiceData))}`,W-M-16,y+26,{align:"right"});
   y+=56;
   secLabel("Bill To");
   doc.setFontSize(10);doc.setFont("helvetica","bold");doc.setTextColor(20);doc.text(d.bill_to_name,M,y);y+=14;
@@ -2757,7 +2992,9 @@ async function buildPDF(type,forceNum){
   secLabel(d.ordered_by?"Ordered By / Job Address":"Job Address");
   if(d.ordered_by){doc.setFontSize(10);doc.setFont("helvetica","bold");doc.setTextColor(20);doc.text(d.ordered_by,M,y);y+=14;}
   doc.setFont("helvetica","normal");doc.setTextColor(60);
-  const jobAddrLines=doc.splitTextToSize(d.job_address,cw);doc.text(jobAddrLines,M,y);y+=jobAddrLines.length*14+10;
+  const jobAddrLines=doc.splitTextToSize(d.job_address,cw);doc.text(jobAddrLines,M,y);y+=jobAddrLines.length*14;
+  if(completionDateOf(invoiceData)){doc.text(`Job completed: ${parseDateParts(invoiceData.date)?formatDisplayDate(invoiceData.date):d.date}`,M,y);y+=14;}
+  y+=10;
 
   let laborTotal=0,matTotal=0;
 
@@ -2796,6 +3033,16 @@ async function buildPDF(type,forceNum){
     y+=4;doc.setDrawColor(180);doc.line(M,y,W-M,y);y+=14;
     doc.setFont("helvetica","bold");doc.setFontSize(12);doc.setTextColor(20);
     doc.text(isLabor?"TOTAL LABOR":"TOTAL MATERIALS",M,y);doc.text(fmt(total),W-M,y,{align:"right"});y+=40;
+  }
+
+  if(d.notes){
+    ensureRoom(50);
+    secLabel("Notes");
+    doc.setFontSize(10);doc.setFont("helvetica","normal");doc.setTextColor(60);
+    doc.splitTextToSize(d.notes,cw).forEach(line=>{
+      if(y+14>740){doc.addPage();y=M;doc.setFontSize(10);doc.setFont("helvetica","normal");doc.setTextColor(60);}
+      doc.text(line,M,y);y+=14;
+    });
   }
 
   const photoIds=isCombined?[...jobPhotos,...receipts]:isLabor?jobPhotos:receipts;
@@ -2862,8 +3109,8 @@ async function shareInvoicePDF(type,forceNum){
       addAIMsg("📤 Invoice shared!");
     }catch(e){
       if(e.name!=="AbortError") addAIMsg(t(
-        "El compartir se canceló o no está disponible. Toca 'Generar PDF' para verla en su lugar.",
-        "Share canceled or unavailable. Tap 'Generate PDF' to view it instead."
+        "El compartir se canceló o no está disponible. Toca 'Ver PDF de la Factura' para verla en su lugar.",
+        "Share canceled or unavailable. Tap 'View Invoice PDF' to view it instead."
       ));
     }
   }else{

@@ -769,7 +769,8 @@ async function testDateYearValidation() {
 
   // findMissingYearDates unit tests
   const result1 = JSON.parse(win.eval(`JSON.stringify(findMissingYearDates({date:"May 5", materials_items:[]}))`));
-  check("Flags a missing-year invoice date", result1.length === 1 && result1[0].label === "invoice date");
+  // Batch B #6: "date" is now the job completion date; the invoice date is always the creation date.
+  check("Flags a missing-year job completion date", result1.length === 1 && result1[0].label === "job completion date");
 
   const result2 = JSON.parse(win.eval(`JSON.stringify(findMissingYearDates({date:"May 5, 2026", materials_items:[{vendor:"Home Depot",date:"June 1",amount:50}]}))`));
   check("Flags a missing-year receipt date while invoice date is fine", result2.length === 1 && result2[0].label.includes("receipt 1"));
@@ -813,11 +814,14 @@ async function testDateYearValidation() {
   const fixedDate = win.eval(`invoiceData.date`);
   check("Tapping 'Yes' deterministically fixes the date in place", fixedDate === "6/6/2026");
   check("The fixed date now passes dateHasYear", win.eval(`dateHasYear(invoiceData.date)`) === true);
-  check("Flow proceeds straight to the photo step without another AI call",
+  // Batch B #5: the optional notes step now comes first, then photos, then the draft.
+  check("Flow proceeds straight to the notes step without another AI call", win.eval('draftStep') === "notes");
+  win.eval(`handleNextStep()`);
+  check("Next Step on the notes step opens the photo step",
     win.document.getElementById("photoSections").style.display === "block");
-  check("The invoice preview is NOT shown yet (step 1 of 2 — photos first)",
+  check("The invoice preview is NOT shown yet (photos first)",
     win.document.getElementById("invoiceArea").innerHTML.length === 0);
-  check("awaitingDraftPdfStep is now true, ready for Next Step to reveal the draft", win.eval('awaitingDraftPdfStep') === true);
+  check("The photo step is active, ready for Next Step to reveal the draft", win.eval('draftStep') === "photos");
   // Tapping Next Step now should reveal the actual invoice preview (step 2)
   win.eval(`handleNextStep()`);
   check("Tapping Next Step after the photo step reveals the invoice preview",
@@ -844,8 +848,8 @@ async function testDateYearValidation() {
     win3.eval(`invoiceData.date`) === "6/6/2026");
   win3.eval(`document.querySelector("#chipArea .chip.new").click()`);
   check("Chaining resolves the second missing date too", win3.eval(`invoiceData.materials_items[0].date`) === "6/1/2026");
-  check("Only after ALL missing dates are resolved does the flow reach the photo step",
-    win3.document.getElementById("photoSections").style.display === "block");
+  check("Only after ALL missing dates are resolved does the flow reach the notes step", win3.eval('draftStep') === "notes");
+  win3.eval(`handleNextStep()`);
   win3.eval(`handleNextStep()`);
   check("Tapping Next Step then correctly reveals the invoice preview",
     win3.document.getElementById("invoiceArea").innerHTML.length > 0);
@@ -1101,8 +1105,8 @@ async function testCombinedLaborMaterialsInvoice() {
   check("Combined invoice shows a Labor subtotal", invoiceArea.includes("Subtotal") && invoiceArea.includes("500.00"));
   check("Combined invoice shows a Materials subtotal", invoiceArea.includes("35.12"));
   check("Combined invoice shows ONE grand total of 535.12", invoiceArea.includes("535.12"));
-  check("Combined invoice has a single Generate PDF button (not two separate ones)",
-    (invoiceArea.match(/Generate.*PDF/g) || []).length === 1);
+  check("Combined invoice has a single View Invoice PDF button (not two separate ones)",
+    (invoiceArea.match(/View Invoice PDF/g) || []).length === 1);
   check("Combined invoice has a single Share Invoice button", (invoiceArea.match(/Share Invoice/g) || []).length === 1);
 
   // Test buildPDF produces a single combined PDF object with the right invoice number
@@ -1819,7 +1823,7 @@ async function testAiConversationRespondsInSelectedLanguage() {
   // The confirmation summary field-label template itself must switch language too —
   // otherwise the AI is told to respond in Spanish but use literal English field labels
   check("Spanish system prompt's confirmation template uses Spanish field labels",
-    sysPromptEs.includes("Cliente:") && sysPromptEs.includes("Dirección del Cliente:") && sysPromptEs.includes("Fecha:"));
+    sysPromptEs.includes("Cliente:") && sysPromptEs.includes("Dirección del Cliente:") && sysPromptEs.includes("Fecha de Terminación:"));
   check("Spanish system prompt's confirmation template does NOT use the English field labels",
     !sysPromptEs.includes("Client Address: [bill-to address]"));
   check("English system prompt's confirmation template still uses English field labels",
@@ -2249,7 +2253,8 @@ async function testInlineCorrectionEditorFieldSelector() {
     menuHtml.includes("What needs to be corrected") || menuHtml.includes("Qué necesita corrección"));
   check("Field selector offers Partner/Client", menuHtml.includes("Partner") || menuHtml.includes("Socio"));
   check("Field selector offers Job Address", menuHtml.includes("Job Address") || menuHtml.includes("Dirección del Trabajo"));
-  check("Field selector offers Date", menuHtml.includes(">Date<") || menuHtml.includes(">Fecha<") || menuHtml.includes("✏️ Date") || menuHtml.includes("✏️ Fecha"));
+  // Batch B #6: one "Date" became two.
+  check("Field selector offers Invoice Date and Job Completion Date", menuHtml.includes("✏️ Invoice Date") && menuHtml.includes("✏️ Job Completion Date"));
   check("Field selector offers Work/Tasks for a combined invoice", menuHtml.includes("Work") || menuHtml.includes("Trabajo"));
   check("Field selector offers Materials/Receipts for a combined invoice", menuHtml.includes("Materials") || menuHtml.includes("Materiales"));
   check("A Cancel button is present", menuHtml.includes("Cancel") || menuHtml.includes("Cancelar"));
@@ -3587,6 +3592,301 @@ async function testBatchAFixes() {
   win.eval(`invoiceLang = "en";`);
 }
 
+// ---- Batch B helpers: drive the app by tapping what is on screen, with scripted AI replies ----
+function batchBDom(mode, extra) {
+  const dom = domWithPreseededStorage(Object.assign({
+    contractor_info: JSON.stringify({ firstName: "Alfonso", lastName: "S", businessName: "", address: "310 Main Ave, Long Beach CA 90802", phone: "562-533-7907", mode })
+  }, extra || {}));
+  const win = dom.window, doc = win.document;
+  const h = {
+    win, doc, replies: [], requests: [],
+    ev: (x) => win.eval(x),
+    chips: () => [...doc.querySelectorAll("#chipArea .chip")].map(c => c.textContent),
+    chip: (text) => [...doc.querySelectorAll("#chipArea .chip")].find(c => c.textContent.includes(text)),
+    chat: () => doc.getElementById("chatBox").textContent,
+    preview: () => doc.getElementById("invoiceArea").innerHTML,
+    shown: (id) => { for (let e = doc.getElementById(id); e && e !== doc; e = e.parentElement) if (win.getComputedStyle(e).display === "none") return false; return true; },
+    tap: async (text) => { const c = h.chip(text); if (!c) throw new Error("no chip '" + text + "' in " + JSON.stringify(h.chips())); c.click(); await wait(130); },
+    press: async (id) => { doc.getElementById(id).click(); await wait(130); },
+    say: async (text) => { doc.getElementById("userInput").value = text; await h.press("nextBtn"); },
+    button: (text) => [...doc.querySelectorAll("#invoiceArea button")].find(b => b.textContent.includes(text)),
+  };
+  win.HTMLElement.prototype.scrollIntoView = () => {};
+  win.open = () => ({ closed: false, location: {} });
+  win.URL.createObjectURL = () => "blob:x";
+  win.fetch = async (u, o) => {
+    h.requests.push(JSON.parse(o.body));
+    const next = h.replies.shift();
+    if (next === undefined) throw new Error("unexpected AI call");
+    const text = typeof next === "function" ? await next() : next;
+    return { ok: true, json: async () => ({ content: [{ type: "text", text }] }) };
+  };
+  return h;
+}
+function batchBInvoice(over) {
+  return Object.assign({ done: true, bill_to_name: "BPLW Management", bill_to_address: "PO Box 9395", bill_to_email: "a@b.c", bill_to_phone: "",
+    ordered_by: "Andrew Whallon", job_address: "1952 Caspian Ave, Long Beach CA 90810", work_items: [{ desc: "Paint", amount: 100 }],
+    materials_items: [], date: "June 5, 2026", has_labor: true, has_materials: false, new_client: null }, over || {});
+}
+function capturePdfText(win) {
+  const texts = [];
+  win.jspdf.jsPDF.prototype.text = function (str) { texts.push(String(str)); return this; };
+  return texts;
+}
+const todayMDY = () => { const n = new Date(); return `${n.getMonth() + 1}/${n.getDate()}/${n.getFullYear()}`; };
+
+async function testBatchBBackToAddress() {
+  console.log("\n=== TEST SUITE 63: Batch B1 — Back shows the address chips again ===");
+  const h = batchBDom("bplw");
+  await wait(150);
+  h.replies.push("BPLW Management or different client?", "Which partner ordered?", "Which address was the job at?", "What was the first task and price?");
+  await h.tap("Labor Only"); await h.tap("BPLW Management"); await h.tap("Andrew Whallon");
+  check("B1: address chips show the first time", !!h.chip("1952 Caspian Ave") && !!h.chip("+ Add new address"));
+  const bubblesAtAddress = h.doc.getElementById("chatBox").children.length;
+  await h.tap("1952 Caspian Ave");
+  check("B1: after picking an address the AI asks for the first task", h.chat().includes("first task"));
+  await h.press("backBtn");
+  check("B1: Back brings back the partner's saved address chips", !!h.chip("1952 Caspian Ave") && !!h.chip("+ Add new address"));
+  check("B1: the partner is still selected", h.ev("currentOrderedBy") === "Andrew Whallon");
+  check("B1: chat is back to the address question", h.doc.getElementById("chatBox").children.length === bubblesAtAddress);
+
+  // Back part-way through typing a new address
+  await h.tap("+ Add new address"); await h.say("55 Elm St");
+  await h.press("backBtn");
+  check("B1: Back while typing a new address shows the chips again", !!h.chip("1952 Caspian Ave") && h.ev("guidedAddrState") === null);
+  check("B1: the half-typed address questions are gone", !h.chat().includes("55 Elm St") && h.doc.getElementById("chatBox").children.length === bubblesAtAddress);
+
+  // Back again, from the address question itself
+  await h.press("backBtn");
+  check("B1: Back from the address question goes to the partner chips", !!h.chip("Richard Baisz") && !h.chip("Caspian"));
+  await h.press("backBtn");
+  check("B1: then to BPLW / different client", !!h.chip("Different client"));
+  await h.press("backBtn");
+  check("B1: then to the invoice types, with Back hidden", !!h.chip("Labor Only") && !h.shown("backBtn") && h.ev("messages.length") === 0);
+
+  // Later steps go back one question at a time
+  h.replies.push("BPLW Management or different client?", "Which partner ordered?", "Which address was the job at?", "What was the first task and price?", "Any other tasks? If yes, what and how much?", "Got it. Want to add a photo of the job?");
+  await h.tap("Labor Only"); await h.tap("BPLW Management"); await h.tap("Andrew Whallon"); await h.tap("1952 Caspian Ave");
+  await h.say("Paint, 100"); await h.tap("No");
+  await h.press("backBtn");
+  check("B1: Back from the photo question returns to 'any other tasks'", !!h.chip("Yes") && !!h.chip("No") && h.shown("userInput"));
+  await h.press("backBtn");
+  check("B1: Back again returns to the first task question, no stray chips", h.chips().length === 0 && h.chat().trim().endsWith("What was the first task and price?"));
+  await h.press("backBtn");
+  check("B1: and again to the address chips", !!h.chip("1952 Caspian Ave"));
+
+  // Back while the AI is still answering: the late reply must not land on the address question
+  let release; h.replies.push(() => new Promise(r => { release = () => r("What was the first task and price?"); }));
+  await h.tap("1952 Caspian Ave");
+  await h.press("backBtn");
+  release(); await wait(130);
+  check("B1: Back while waiting shows the address chips and ignores the late reply", !!h.chip("1952 Caspian Ave") && !h.chat().includes("first task"));
+
+  // Own-clients mode
+  const g = batchBDom("generic", { alfonso_clients: JSON.stringify([{ name: "Maria", address: "1 A St", email: "", phone: "" }]),
+    addresses_maria: JSON.stringify([{ id: "x", display: "9 Oak St", full: "9 Oak St, Long Beach CA 90810" }]) });
+  await wait(150);
+  g.replies.push("Who is this invoice for?", "What's the job address?", "What was the first task and price?");
+  await g.tap("Labor Only"); await g.tap("Maria"); await g.tap("9 Oak St"); await g.press("backBtn");
+  check("B1: own-clients mode shows that client's address chips again", !!g.chip("9 Oak St") && g.ev("currentOrderedBy") === "Maria");
+  await g.press("backBtn");
+  check("B1: own-clients mode, Back again shows the clients", !!g.chip("Maria") && !!g.chip("+ New client"));
+
+  // A client with no saved address goes straight to typing one: Back must not loop on that
+  const n = batchBDom("generic", { alfonso_clients: JSON.stringify([{ name: "Maria", address: "1 A St", email: "", phone: "" }]) });
+  await wait(150);
+  n.replies.push("Who is this invoice for?", "What's the job address?");
+  await n.tap("Labor Only"); await n.tap("Maria"); await n.say("9 Oak St"); await n.press("backBtn");
+  check("B1: with no saved addresses, Back goes to the client choice", !!n.chip("Maria") && n.ev("guidedAddrState") === null);
+}
+
+async function testBatchBStepsAndDraft() {
+  console.log("\n=== TEST SUITE 64: Batch B2-B8 — Notes, photos, draft ===");
+  const h = batchBDom("bplw");
+  await wait(150);
+  const doc = h.doc;
+  h.replies.push("Date work was completed?", "Does everything look correct, or do you want to fix something?", JSON.stringify(batchBInvoice()));
+  await h.tap("Labor Only"); await h.say("June 5, 2026");
+  check("B9: the three confirm chips are in one row", doc.querySelectorAll("#chipArea > .chip-row-equal > .chip").length === 3);
+  await h.tap("Everything's correct");
+
+  // B5
+  check("B5: the notes step comes before photos", h.ev("draftStep") === "notes" && h.shown("notesInput") && !h.shown("photoSections") && !h.shown("userInput"));
+  check("B5: the app says the client will see the notes", h.chat().includes("The client will see them"));
+  doc.getElementById("notesInput").value = "Key under mat <b>\nGate code 12";
+  await h.press("nextBtn");
+
+  // B2
+  const line = doc.querySelector("#inputArea .action-row");
+  const above = (id) => !!(doc.getElementById(id).compareDocumentPosition(line) & 4);
+  check("B2: photo step has no text box", !h.shown("userInput") && !h.shown("notesInput"));
+  check("B2: Add Job Photo is showing, above the black line", h.shown("addJobPhotoBtn") && above("addJobPhotoBtn"));
+  check("B2: labor invoice has no receipt box", !h.shown("receiptSection"));
+  await h.press("backBtn");
+  check("B5: Back from photos returns to the notes, still filled in", h.shown("notesInput") && doc.getElementById("notesInput").value.includes("Gate code 12"));
+  await h.press("nextBtn"); await h.press("nextBtn");
+
+  // B3, B7
+  check("B3: no Job Photos box on the draft", !!h.preview() && !h.shown("jobPhotoSection"));
+  check("B7: the draft is above the black line", h.shown("invoiceArea") && above("invoiceArea"));
+  check("B7: draft hides the text box and Next Step", !h.shown("userInput") && !h.shown("nextBtn") && h.shown("backBtn"));
+  // B4
+  check("B4: no green Labor badge", !doc.querySelector("#invoiceArea .tag") && h.preview().includes("Invoice — Labor"));
+  // B5 on the preview
+  const notesAt = h.preview().indexOf('class="inv-notes"');
+  check("B5: notes print under 'Notes' below the line items", h.preview().includes(">Notes<") && notesAt > h.preview().indexOf("Paint"));
+  check("B5: notes text is shown literally, line break kept", doc.querySelector("#invoiceArea .inv-notes").textContent === "Key under mat <b>\nGate code 12");
+  // B6
+  check("B6: invoice date is today", h.preview().includes("&nbsp;·&nbsp; " + todayMDY()) || h.preview().includes("·&nbsp; " + todayMDY()));
+  const text = doc.getElementById("invoiceArea").textContent.replace(/\s+/g, " ");
+  check("B6: completion date sits with the job address", /Job Address.{0,80}Caspian.{0,60}Job Completed.{0,3}6\/5\/2026/.test(text), text.slice(0, 400));
+  // B8
+  const css = doc.querySelector("style").textContent;
+  const colorOf = (cls) => (css.match(new RegExp("\\." + cls + "\\{([^}]*)\\}")) || [])[1] || "";
+  check("B8: 'Something needs correcting' is red", h.button("Something needs correcting").classList.contains("draft-btn-correct") && colorOf("draft-btn-correct").includes("#DC2626"));
+  check("B8: 'View Invoice PDF' is yellow", h.button("View Invoice PDF").classList.contains("draft-btn-pdf") && colorOf("draft-btn-pdf").includes("#FEF9C3"));
+  check("B8: 'Save Invoice' is green, on a labor invoice too", h.button("Save Invoice").classList.contains("draft-btn-save") && colorOf("draft-btn-save").includes("#16A34A"));
+  check("B8: 'Start New Invoice' is gone", !h.preview().includes("Start New Invoice"));
+
+  // PDF
+  h.ev(`jobPhotos = []`);
+  let texts = capturePdfText(h.win);
+  h.button("View Invoice PDF").click(); await wait(130);
+  check("B6: PDF header has today's date, address block has the completion date",
+    texts.some(x => x.includes("·   " + todayMDY())) && texts.includes("Job completed: 6/5/2026"));
+  const iNotes = texts.indexOf("NOTES");
+  check("B5: PDF prints NOTES after the line items and total", iNotes > texts.indexOf("TOTAL LABOR") && texts.slice(iNotes).join(" ").includes("Gate code 12"));
+  h.ev(`showHistory()`);
+  check("B6: History lists the invoice date, not the completion date", doc.querySelector("#historyList .incomplete-title").textContent.includes(todayMDY()));
+  h.ev(`hideHistory()`);
+
+  // Corrections
+  h.button("Something needs correcting").click();
+  check("Correction menu hides the second Back button", !h.shown("backBtn"));
+  h.ev(`showFieldEditor("notes")`);
+  check("B5: notes can be corrected, text escaped", doc.getElementById("editFieldInput").value === "Key under mat <b>\nGate code 12");
+  doc.getElementById("editFieldInput").value = "";
+  h.ev(`saveFieldEdit("notes")`);
+  check("B5: emptied notes remove the whole section", !h.preview().includes("inv-notes") && !h.preview().includes(">Notes<") && h.shown("backBtn"));
+  texts = capturePdfText(h.win);
+  await h.ev(`buildPDF("labor")`);
+  check("B5: PDF has no NOTES section when empty", !texts.includes("NOTES"));
+  h.ev(`showCorrectionMenu("labor"); showFieldEditor("invoice_date")`);
+  doc.getElementById("editFieldInput").value = "6/9/2026";
+  h.ev(`saveFieldEdit("invoice_date")`);
+  check("B6: correcting the invoice date leaves the completion date alone", h.ev("invoiceData.invoice_date") === "6/9/2026" && h.ev("invoiceData.date") === "June 5, 2026");
+
+  // Back all the way
+  await h.press("backBtn");
+  check("Back from the draft opens the photo step", h.shown("addJobPhotoBtn") && !h.preview() && h.shown("nextBtn"));
+  await h.press("backBtn"); await h.press("backBtn");
+  check("Back from notes returns to the confirm buttons", !!h.chip("Everything's correct") && h.ev("draftStep") === null && h.shown("userInput") && !h.shown("notesInput"));
+  h.replies.push(JSON.stringify(batchBInvoice()));
+  await h.tap("Everything's correct");
+  await h.tap("Skip, no notes");
+  check("B5: Skip goes to photos and saves no notes", h.ev("draftStep") === "photos" && h.ev("invoiceData.notes") === "");
+
+  // A new invoice starts clean
+  h.ev(`resetChat()`);
+  check("A new invoice starts with normal controls", h.shown("nextBtn") && !h.preview() && !h.shown("photoSections") && h.ev("draftStep") === null && !h.shown("notesInput"));
+}
+
+async function testBatchBMaterialsSaveAndHistory() {
+  console.log("\n=== TEST SUITE 65: Batch B — Materials, saving, History, translation ===");
+  const mat = batchBInvoice({ has_labor: false, has_materials: true, work_items: [], materials_items: [{ vendor: "Home Depot", desc: "Paint", date: "6/1/2026", amount: 20 }], date: "6/6" });
+  const h = batchBDom("bplw");
+  await wait(150);
+  const doc = h.doc;
+  h.replies.push("Does everything look correct, or do you want to fix something?", JSON.stringify(mat));
+  await h.tap("Materials Only");
+  const sys = h.requests[0].system;
+  check("B6: materials interview no longer asks what date goes on the invoice", !sys.includes("What date should go on this invoice") && !sys.includes("Date work was completed?") && sys.includes('"date":""'));
+  check("B6: materials interview steps stay numbered in order", sys.includes("6. Confirm all details") && !sys.includes("Date Completed:"));
+  await h.tap("Everything's correct");
+  check("B6: a materials invoice never asks for a completion year", h.ev("draftStep") === "notes");
+  await h.press("nextBtn");
+  check("B2: materials photo step shows receipts only", h.shown("addReceiptBtn") && !h.shown("jobPhotoSection"));
+  await h.press("nextBtn");
+  check("B6: materials draft has today's date and no completion line", h.preview().includes(todayMDY()) && !h.preview().includes("Job Completed"));
+  check("B4: the Materials badge was not touched", !!doc.querySelector("#invoiceArea .tag.mat"));
+
+  // Next invoice after a materials one still gets the job photo box
+  h.ev(`resetChat()`);
+  h.replies.push("Does everything look correct?", JSON.stringify(batchBInvoice()));
+  await h.tap("Labor Only"); await h.tap("Everything's correct"); await h.press("nextBtn");
+  check("B2: job photo box comes back after a materials-only invoice", h.shown("addJobPhotoBtn"));
+
+  // Save Invoice
+  h.ev(`jobPhotos = ["data:image/png;base64,AA"]`);
+  await h.press("nextBtn");
+  h.button("Save Invoice").click();
+  check("B8: Save Invoice confirms on the button", !!h.button("Invoice Saved"));
+  h.ev(`saveForLater()`);
+  const stored = () => JSON.parse(h.win.localStorage.getItem("alfonso_incomplete"));
+  check("B8: saving twice keeps one entry, with type and job photos", stored().length === 1 && stored()[0].invoiceType === "labor" && stored()[0].jobPhotos.length === 1);
+  h.ev(`jobPhotos = []`);
+  await h.ev(`generatePDF("labor", null)`);
+  check("Saved draft remembers the invoice number it was given", stored()[0].invoiceData.assignedInvNum === 10001);
+
+  // Reopen after an app restart
+  const r = batchBDom("bplw", { alfonso_incomplete: JSON.stringify(stored()), laborNum: "10002" });
+  await wait(150);
+  r.ev(`continueIncomplete(0)`);
+  check("Reopened labor draft shows as a labor draft with its own number", r.preview().includes("Invoice — Labor") && r.preview().includes("#10001") && !r.shown("receiptSection") && r.ev("jobPhotos.length") === 1);
+  await r.press("backBtn");
+  check("Back from a reopened draft opens photos", r.shown("addJobPhotoBtn"));
+  await r.press("backBtn"); await r.press("backBtn");
+  check("Back from its notes returns to Uncompleted", r.shown("incompletePanel"));
+
+  // Save and Finish Later from the notes step saves the draft, not raw JSON chat
+  h.ev(`resetChat()`);
+  h.replies.push("Does everything look correct?", JSON.stringify(batchBInvoice()));
+  await h.tap("Labor Only"); await h.tap("Everything's correct");
+  doc.getElementById("notesInput").value = "Half typed";
+  await h.press("midSaveBtn");
+  check("Save and Finish Later keeps typed notes in the saved draft", stored().length === 2 && stored()[1].invoiceData.notes === "Half typed" && !stored()[1].kind);
+  await h.tap("Continue working on this invoice");
+  check("Continue opens the draft", h.preview().includes("Half typed") && !h.chat().includes('"done"'));
+
+  // Drafts saved by the previous version
+  const old = (over, type) => Object.assign({ invoiceData: batchBInvoice(over), receipts: [], job_address: "x", date: "June 5, 2026", receipts_count: 0, saved_at: new Date(2026, 5, 20, 12).toISOString() });
+  const o = batchBDom("bplw", { alfonso_incomplete: JSON.stringify([
+    old({ has_labor: false, has_materials: true, work_items: [], materials_items: mat.materials_items }),
+    old({ has_materials: true, materials_items: mat.materials_items })]) });
+  await wait(150);
+  o.ev(`continueIncomplete(0)`);
+  check("Old saved materials draft keeps the invoice date it had", o.preview().includes("6/5/2026") && !o.preview().includes("Job Completed"));
+  o.ev(`continueIncomplete(1)`);
+  check("Old saved combined draft: invoice date = day saved, completion date kept", o.preview().includes("6/20/2026") && o.preview().includes("6/5/2026") && o.preview().includes("Job Completed"));
+
+  // History view must not disturb the invoice in progress
+  const inProgress = h.preview();
+  h.ev(`invoiceHistory = [{type:"materials", invNum:20050, invoiceData:${JSON.stringify(Object.assign({}, mat, { date: "6/6/2026" }))}, receipts:["r1"], jobPhotos:[], created_at:"2026-06-06T00:00:00Z"}]`);
+  h.ev(`viewHistoryInvoice(0)`);
+  check("Old History invoice keeps its original date", h.preview().includes("6/6/2026") && !h.preview().includes("Job Completed"));
+  check("History view: no edit/save/start-new buttons, only Back to History", !h.button("Save Invoice") && !h.button("Something needs") && !h.preview().includes("Start New") && h.shown("historyViewBackBtn") && !h.shown("backBtn") && !h.shown("jobPhotoSection"));
+  h.ev(`setInvoiceLang("es")`);
+  check("Changing the invoice language keeps the History invoice read-only", h.preview().includes("#20050") && !h.button("Save Invoice"));
+  h.ev(`setInvoiceLang("en")`);
+  await h.press("historyViewBackBtn");
+  check("Back to History opens the list", h.shown("historyPanel"));
+  h.ev(`hideHistory()`);
+  check("Leaving History restores the invoice in progress", h.preview() === inProgress && h.ev("invoiceData.notes") === "Half typed" && h.ev("receipts.length") === 0 && h.ev("invoiceType") === "labor" && h.shown("backBtn"));
+
+  // Notes are translated with the rest; labels in Spanish on screen
+  h.ev(`invoiceLang = "es"`);
+  h.replies.push('{"date":"5 de junio de 2026","notes":"A medio escribir","work_items":["Pintar"],"materials_items":[]}');
+  const tr = await h.ev(`translateForPDF(invoiceData)`);
+  check("B5: notes are translated for the PDF, original kept", tr.notes === "A medio escribir" && h.ev("invoiceData.notes") === "Half typed" && h.requests[h.requests.length - 1].messages[0].content.includes("Half typed"));
+  h.ev(`lang = "es"; showInvoicePreview(invoiceData)`);
+  check("Spanish draft wording", ["Notas", "Trabajo Completado", "Algo necesita corrección", "Ver PDF de la Factura", "Guardar Factura"].every(x => h.preview().includes(x)));
+
+  // Overlapping photo renders must not draw a photo twice
+  h.ev(`jobPhotos = ["data:image/png;base64,AA"]; renderJobPhotos(); renderJobPhotos();`);
+  await wait(50);
+  check("A photo is drawn once even when two renders overlap", doc.querySelectorAll("#jobPhotoGrid img").length === 1);
+}
+
 async function testJuly2BatchColorAndLayoutFixes() {
   console.log("\n=== TEST SUITE 61: July 2 Batch — Color/Layout Fixes (items 1, 5, 6, 7, 8, 9) ===");
   const dom = freshDom();
@@ -3639,13 +3939,14 @@ async function testJuly2BatchColorAndLayoutFixes() {
   check("Item 9: Yes chip uses the new (green) class", yearChipHtml.includes('class="chip new"'));
   check("Item 9: year-clarify pair is also centered", yearChipHtml.includes("justify-content: center"));
 
-  // Item 7: confirm chips no longer wrap — tight-fit class applied
+  // Item 7, replaced by Batch B #9: the three confirm chips share one row at equal widths.
   win.eval(`showConfirmChips()`);
-  const confirmHtml = win.document.getElementById("chipArea").innerHTML;
-  check("Item 7: all three confirm chips use the tight-fit (no-wrap) class",
-    (confirmHtml.match(/tight-fit/g) || []).length === 3);
-  const tightFitCss = midSaveCss.match(/\.chip\.tight-fit\{([^}]*)\}/);
-  check("Item 7: tight-fit class actually sets white-space:nowrap", !!tightFitCss && tightFitCss[1].includes("white-space:nowrap"));
+  const confirmRow = win.document.querySelector("#chipArea > .chip-row-equal");
+  check("Item 7: all three confirm chips sit in the one equal-width row", !!confirmRow && confirmRow.querySelectorAll(".chip").length === 3);
+  const rowCss = midSaveCss.match(/\.chip-row-equal\{([^}]*)\}/);
+  const rowChipCss = midSaveCss.match(/\.chip-row-equal \.chip\{([^}]*)\}/);
+  check("Item 7: the row never wraps and its chips are equal width",
+    !!rowCss && rowCss[1].includes("flex-wrap:nowrap") && !!rowChipCss && rowChipCss[1].includes("flex:1 1 0"));
 
   // Bug fix: after saving My Info (returning user), there was no clear way to proceed —
   // the exit button stayed labeled "Back, Do Not Save" even though the save already happened.
@@ -3725,6 +4026,9 @@ async function testJuly2BatchColorAndLayoutFixes() {
     await testAddNewClientFromManagerPanel();
     await testJuly2BatchColorAndLayoutFixes();
     await testBatchAFixes();
+    await testBatchBBackToAddress();
+    await testBatchBStepsAndDraft();
+    await testBatchBMaterialsSaveAndHistory();
   } catch (e) {
     console.log("FATAL TEST ERROR:", e.message);
     console.log(e.stack);
