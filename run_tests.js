@@ -152,7 +152,7 @@ async function testBPLWFlow() {
   check("Invoice preview shows Richard Baisz as Ordered By", invoiceArea.includes("Richard Baisz"));
   check("Invoice preview shows job address", invoiceArea.includes("1001 Cherry Ave Unit 101"));
   check("Invoice preview shows Home Depot vendor", invoiceArea.includes("Home Depot"));
-  check("Invoice preview shows materials date", invoiceArea.includes("6-15-2026"));
+  check("Invoice preview shows materials date", invoiceArea.includes("6/15/2026"));
   check("Invoice preview total is correct ($54.49)", invoiceArea.includes("54.49"), "expected sum of 45.99+8.50");
   check("From shows Alfonso's business name (default)", invoiceArea.includes("Alfonso Sanchez Property Services"));
 
@@ -757,7 +757,10 @@ async function testDateYearValidation() {
   // dateHasYear unit tests
   check("Detects a full date with year as valid", win.eval(`dateHasYear("May 5, 2026")`) === true);
   check("Detects MM/DD/YYYY as valid", win.eval(`dateHasYear("5/5/2026")`) === true);
-  check("Detects a 2-digit year as missing a real year (e.g. '5/5/26' has no 4-digit year)", win.eval(`dateHasYear("5/5/26")`) === false);
+  // Batch A #3 (2026-12-23): a 2-digit year like "7/13/26" now counts as having a year.
+  check("Batch A3: accepts a 2-digit year (7/13/26)", win.eval(`dateHasYear("7/13/26")`) === true);
+  check("Batch A3: accepts a 2-digit year with dashes (7-13-26)", win.eval(`dateHasYear("7-13-26")`) === true);
+  check("Batch A3: '5/5/26' is no longer flagged as missing a year", win.eval(`dateHasYear("5/5/26")`) === true);
   check("Detects 'May 5' with no year as invalid", win.eval(`dateHasYear("May 5")`) === false);
   check("Detects '5/5' with no year as invalid", win.eval(`dateHasYear("5/5")`) === false);
   check("Blank date is not flagged (not this check's concern)", win.eval(`dateHasYear("")`) === true);
@@ -780,13 +783,14 @@ async function testDateYearValidation() {
 
   // insertConfirmedYear unit tests
   check("insertConfirmedYear replaces a trailing 2-digit year", win.eval(`insertConfirmedYear("6/6/26", 2026)`) === "6/6/2026");
+  check("insertConfirmedYear turns a bare month/day into M/D/YYYY", win.eval(`insertConfirmedYear("6/6", 2026)`) === "6/6/2026");
   check("insertConfirmedYear appends the year when none is present", win.eval(`insertConfirmedYear("May 5", 2026)`) === "May 5, 2026");
 
   // Integration: the backstop now fixes the date DETERMINISTICALLY (client-side) instead of just
   // re-asking the AI and hoping it gets it right — this was the actual bug (Andy's reported
   // repeating-question loop, screenshots showed "6/6/26" surviving a full round-trip confirmation).
   win.eval(`
-    invoiceData = {done:true, date:"6/6/26", materials_items:[], bill_to_phone:"", new_client:null};
+    invoiceData = {done:true, date:"6/6", materials_items:[], bill_to_phone:"", new_client:null};
     contractorInfo = {firstName:"Test", lastName:"User", businessName:"", address:"", phone:"", mode:"bplw"};
     onboardingStage = "done";
     const missingYearDates = findMissingYearDates(invoiceData);
@@ -798,7 +802,7 @@ async function testDateYearValidation() {
     }
   `);
   const chatHtml = win.document.getElementById("chatBox").innerHTML;
-  check("Backstop produces a clarifying message mentioning the bad date", chatHtml.includes("6/6/26") && chatHtml.includes("doesn't include a year"));
+  check("Backstop produces a clarifying message mentioning the bad date", chatHtml.includes("6/6") && chatHtml.includes("doesn't include a year"));
   const chipHtml = win.document.getElementById("chipArea").innerHTML;
   check("Year-clarify chips render with current year option", chipHtml.includes(String(new Date().getFullYear())));
   check("Year-clarify chips include a different-year option", chipHtml.toLowerCase().includes("different year"));
@@ -825,7 +829,7 @@ async function testDateYearValidation() {
   const win3 = dom3.window;
   await wait(300);
   win3.eval(`
-    invoiceData = {done:true, date:"6/6/26", materials_items:[{vendor:"Home Depot",date:"6/1/26",amount:50}], bill_to_phone:"", new_client:null};
+    invoiceData = {done:true, date:"6/6", materials_items:[{vendor:"Home Depot",date:"6/1",amount:50}], bill_to_phone:"", new_client:null};
     contractorInfo = {firstName:"Test", lastName:"User", businessName:"", address:"", phone:"", mode:"bplw"};
     onboardingStage = "done";
     const missingYearDates = findMissingYearDates(invoiceData);
@@ -1129,7 +1133,7 @@ async function testCombinedLaborMaterialsInvoice() {
   `);
   const historyHtml = win.document.getElementById("historyList").innerHTML;
   check("History list shows the invoice number", historyHtml.includes("#30001"));
-  check("History list shows the date", historyHtml.includes("June 3, 2026"));
+  check("History list shows the date as M/D/YYYY (Batch A6)", historyHtml.includes("6/3/2026"));
   check("History list shows the customer (ordered_by)", historyHtml.includes("Andrew Whallon"));
   check("History list shows just the STREET address, not the full city/state/zip", historyHtml.includes("456 Job Site Rd") && !historyHtml.includes("Long Beach CA 90810"));
   check("History list shows the total amount (labor + materials combined)", historyHtml.includes("550.00"));
@@ -3457,6 +3461,132 @@ async function testAddNewClientFromManagerPanel() {
     win3.eval('addedFromManager') === false);
 }
 
+async function testBatchAFixes() {
+  console.log("\n=== TEST SUITE: Batch A fixes (2026-12-23) ===");
+  const dom = freshDom();
+  const win = dom.window;
+  await wait(300);
+  win.eval(`contractorInfo = {firstName:"Test", lastName:"User", businessName:"", address:"", phone:"", mode:"bplw"}; onboardingStage = "done";`);
+
+  // A1: History shows unit with street
+  check("A1: street + Apt unit", win.eval(`historyStreetWithUnit("123 Main St Apt #4, Long Beach CA 90810")`) === "123 Main St, Apt #4");
+  check("A1: 'Unit 101' keeps its Unit label", win.eval(`historyStreetWithUnit("1001 Cherry Ave Unit 101, Long Beach CA 90813")`) === "1001 Cherry Ave, Unit #101");
+  check("A1: no unit -> street only", win.eval(`historyStreetWithUnit("456 Job Site Rd, Long Beach CA 90810")`) === "456 Job Site Rd");
+  win.eval(`invoiceHistory = [{type:"labor", invNum:5, invoiceData:{job_address:"123 Main St Apt #4, Long Beach CA 90810", date:"6/5/2026", ordered_by:"X", work_items:[{desc:"a",amount:10}], materials_items:[]}, receipts:[], jobPhotos:[], created_at:new Date().toISOString()}]; renderHistoryList();`);
+  const h1 = win.document.getElementById("historyList").innerHTML;
+  check("A1: History row shows '123 Main St, Apt #4'", h1.includes("123 Main St, Apt #4") && !h1.includes("Long Beach"));
+
+  // A2: Spanish BPLW chips
+  win.eval(`lang = "es"; document.getElementById("chipArea").innerHTML = ""; smartChips("1. ¿BPLW Management o un cliente diferente?");`);
+  const c2 = win.document.getElementById("chipArea").innerHTML;
+  check("A2: Spanish 'cliente diferente' question shows the BPLW chips", c2.includes("BPLW Management") && c2.includes("Otro cliente"));
+  win.eval(`lang = "en";`);
+
+  // A3 covered in Date Year Validation suite; also a full-flow check
+  check("A3: 7/13/26 produces no missing-year prompt", win.eval(`findMissingYearDates({date:"7/13/26", materials_items:[]}).length`) === 0);
+
+  // A4: AI asks this year / different year -> two buttons
+  const yr = new Date().getFullYear();
+  win.eval(`smartChips("Got it — and was that this year (${yr}), or a different year?")`);
+  const c4 = win.document.getElementById("chipArea");
+  check("A4: two year buttons appear (English)", c4.querySelectorAll(".chip").length === 2 && c4.innerHTML.includes("This year (" + yr + ")") && c4.innerHTML.includes("A different year"));
+  win.eval(`lang = "es"; smartChips("Entendido — ¿fue este año (${yr}), o un año diferente?")`);
+  const c4es = win.document.getElementById("chipArea");
+  check("A4: two year buttons appear (Spanish)", c4es.querySelectorAll(".chip").length === 2 && c4es.innerHTML.includes("Este año (" + yr + ")") && c4es.innerHTML.includes("Un año diferente"));
+  win.eval(`lang = "en";`);
+  let sent = null;
+  win.sendMsg = () => { sent = win.document.getElementById("userInput").value; };
+  win.eval(`smartChips("Was that this year (${yr}), or a different year?")`);
+  win.document.querySelector("#chipArea .chip.new").click();
+  check("A4: tapping 'This year' sends that answer", sent === "It was this year (" + yr + ")");
+
+  // A5: newest first, 5 at a time, Show more adds 5, Tap to view on price line, + New Invoice
+  win.eval(`
+    invoiceHistory = [];
+    for (let k = 1; k <= 12; k++) invoiceHistory.push({type:"labor", invNum:1000+k, invoiceData:{job_address:"1 A St, Long Beach CA 90810", date:"6/"+k+"/2026", ordered_by:"C", work_items:[{desc:"a",amount:k}], materials_items:[]}, receipts:[], jobPhotos:[], created_at:new Date(2026,5,k).toISOString()});
+    showHistory();
+  `);
+  const hl = win.document.getElementById("historyList");
+  let rows = hl.querySelectorAll(".incomplete-item");
+  check("A5: History shows 5 invoices at first", rows.length === 5);
+  check("A5: newest first (#1012 on top, #1008 fifth)", rows[0].textContent.includes("#1012") && rows[4].textContent.includes("#1008"));
+  check("A5: 'Show more' button present", !!win.document.getElementById("historyShowMoreBtn") && win.document.getElementById("historyShowMoreBtn").textContent.includes("Show more"));
+  win.document.getElementById("historyShowMoreBtn").click();
+  rows = hl.querySelectorAll(".incomplete-item");
+  check("A5: one tap on Show more -> 10 invoices", rows.length === 10);
+  win.document.getElementById("historyShowMoreBtn").click();
+  rows = hl.querySelectorAll(".incomplete-item");
+  check("A5: second tap -> all 12, Show more gone", rows.length === 12 && !win.document.getElementById("historyShowMoreBtn"));
+  const sub = rows[0].querySelector(".incomplete-sub").textContent;
+  check("A5: price and 'Tap to view' share one line", sub.includes("$12.00") && sub.includes("Tap to view"));
+  check("A5: price no longer on the title line", !rows[0].querySelector(".incomplete-title").textContent.includes("$"));
+  win.eval(`hideHistory(); showHistory();`);
+  check("A5: reopening History resets to 5", hl.querySelectorAll(".incomplete-item").length === 5);
+  win.eval(`lang = "es"; renderHistoryList();`);
+  check("A5: Spanish 'Ver más'", win.document.getElementById("historyShowMoreBtn").textContent.includes("Ver más"));
+  win.eval(`lang = "en";`);
+  // History opened via viewHistoryInvoice uses the real index even after sorting
+  win.eval(`viewHistoryInvoice(invoiceHistory.findIndex(h=>h.invNum===1012))`);
+  check("A5: tapping a sorted row opens the right invoice", win.document.getElementById("invoiceArea").innerHTML.includes("#1012"));
+  win.eval(`showHistory();`);
+  const newBtn = win.document.getElementById("historyNewInvoiceBtn");
+  check("A5: '+ New Invoice' button exists in History", !!newBtn && newBtn.textContent.includes("New Invoice"));
+  newBtn.click();
+  check("A5: '+ New Invoice' closes History and starts a fresh invoice",
+    win.document.getElementById("historyPanel").style.display === "none" && win.eval(`invoiceData === null`) && win.document.getElementById("chipArea").innerHTML.length > 0);
+
+  // A6: M/D/YYYY, no leading zeros
+  const f = (x) => win.eval(`formatDisplayDate(${JSON.stringify(x)})`);
+  check("A6: 06/05/2026 -> 6/5/2026", f("06/05/2026") === "6/5/2026");
+  check("A6: June 5, 2026 -> 6/5/2026", f("June 5, 2026") === "6/5/2026");
+  check("A6: 7/13/26 -> 7/13/2026", f("7/13/26") === "7/13/2026");
+  check("A6: 2026-06-05 -> 6/5/2026", f("2026-06-05") === "6/5/2026");
+  check("A6: 5 de junio de 2026 -> 6/5/2026", f("5 de junio de 2026") === "6/5/2026");
+  check("A6: unparseable text left unchanged", f("next Tuesday") === "next Tuesday");
+  win.eval(`invoiceType = "both"; invoiceData = {date:"June 5, 2026", bill_to_name:"B", bill_to_address:"", bill_to_email:"", job_address:"1 A St", has_labor:true, has_materials:true, work_items:[{desc:"a",amount:1}], materials_items:[{vendor:"V",desc:"d",date:"06/01/2026",amount:2}]}; showInvoicePreview(invoiceData);`);
+  const pv = win.document.getElementById("invoiceArea").innerHTML;
+  check("A6: preview shows invoice date 6/5/2026", pv.includes("6/5/2026") && !pv.includes("June 5, 2026"));
+  check("A6: preview shows receipt date 6/1/2026", pv.includes("(6/1/2026)"));
+  const texts = [];
+  const origText = win.jspdf.jsPDF.prototype.text;
+  win.jspdf.jsPDF.prototype.text = function (str) { texts.push(String(str)); return this; };
+  win.eval(`invoiceLang = lang;`);
+  await win.eval(`buildPDF("both")`);
+  win.jspdf.jsPDF.prototype.text = origText;
+  check("A6: PDF header date is 6/5/2026", texts.some(s => s.includes("·   6/5/2026")));
+  check("A6: PDF receipt date is 6/1/2026", texts.some(s => s.includes("(6/1/2026)")));
+
+  // A7: find the text block; real errors
+  check("A7: text found when it isn't the first block",
+    win.eval(`extractReplyText({content:[{type:"thinking",thinking:"x"},{type:"text",text:"Hello"}]})`) === "Hello");
+  let errMsg = "";
+  try { win.eval(`extractReplyText({content:[], stop_reason:"max_tokens"})`); } catch (e) { errMsg = e.message; }
+  check("A7: no text block -> error names the stop reason", errMsg.includes("max_tokens"));
+  errMsg = "";
+  try { win.eval(`extractReplyText({type:"error", error:{type:"authentication_error", message:"invalid x-api-key"}})`); } catch (e) { errMsg = e.message; }
+  check("A7: API error body -> real message", errMsg === "invalid x-api-key");
+  const m1 = await win.eval(`httpErrorMessage({status:401, text: async () => JSON.stringify({error:{message:"invalid x-api-key"}})})`);
+  check("A7: HTTP error shows status + real message", m1 === "HTTP 401: invalid x-api-key");
+  const m2 = await win.eval(`httpErrorMessage({status:500, text: async () => JSON.stringify({error:"Server misconfigured"})})`);
+  check("A7: HTTP error with string error body", m2 === "HTTP 500: Server misconfigured");
+  win.eval(`document.getElementById("chatBox").innerHTML=""; showError("HTTP 401: invalid x-api-key");`);
+  check("A7: Retry message shows the real error", win.document.getElementById("chatBox").textContent.includes("HTTP 401: invalid x-api-key"));
+
+  // callClaude end to end with a reply whose text is in the 2nd block
+  win.eval(`resetChat(); messages = [];`);
+  win.fetch = async () => ({ ok: true, json: async () => ({ content: [{ type: "thinking", thinking: "..." }, { type: "text", text: "What was the first task?" }] }) });
+  await win.eval(`callClaude("hi")`);
+  check("A7: chat reply shown when text is not the first block", win.document.getElementById("chatBox").textContent.includes("What was the first task?"));
+
+  // Translation failure is reported, PDF still built
+  win.eval(`lang = "en"; invoiceLang = "es"; document.getElementById("chatBox").innerHTML="";`);
+  win.fetch = async () => ({ ok: false, status: 400, text: async () => JSON.stringify({ error: { message: "credit balance is too low" } }) });
+  const tr = await win.eval(`translateForPDF({date:"6/5/2026", work_items:[{desc:"Paint",amount:1}], materials_items:[]})`);
+  check("A7: translation failure falls back to original text", tr.work_items[0].desc === "Paint");
+  check("A7: translation failure shows the real error", win.document.getElementById("chatBox").textContent.includes("credit balance is too low"));
+  win.eval(`invoiceLang = "en";`);
+}
+
 async function testJuly2BatchColorAndLayoutFixes() {
   console.log("\n=== TEST SUITE 61: July 2 Batch — Color/Layout Fixes (items 1, 5, 6, 7, 8, 9) ===");
   const dom = freshDom();
@@ -3496,7 +3626,7 @@ async function testJuly2BatchColorAndLayoutFixes() {
 
   // Item 9: year-clarify chips — Different Year (red) on left, Yes (green) on right, centered
   win.eval(`
-    invoiceData = {done:true, date:"6/6/26", materials_items:[], bill_to_phone:"", new_client:null};
+    invoiceData = {done:true, date:"6/6", materials_items:[], bill_to_phone:"", new_client:null};
     showYearClarifyChips(findMissingYearDates(invoiceData)[0], new Date().getFullYear(), invoiceData);
   `);
   const yearChipHtml = win.document.getElementById("chipArea").innerHTML;
@@ -3594,6 +3724,7 @@ async function testJuly2BatchColorAndLayoutFixes() {
     await testBackButtonConsistencyAcrossApp();
     await testAddNewClientFromManagerPanel();
     await testJuly2BatchColorAndLayoutFixes();
+    await testBatchAFixes();
   } catch (e) {
     console.log("FATAL TEST ERROR:", e.message);
     console.log(e.stack);

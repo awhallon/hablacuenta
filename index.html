@@ -216,6 +216,7 @@ input[type=file]{display:none;}
     <div class="mgr-panel">
       <h3 id="historyTitle" style="color:#BE185D;">Invoice History</h3>
       <p id="historyDesc" style="font-size:12px;color:#888;margin-bottom:12px;">Every invoice you've completed and shared or downloaded. Tap one to view or generate it again.</p>
+      <button class="new-invoice-btn" id="historyNewInvoiceBtn" style="margin-top:0;margin-bottom:12px;" onclick="startNewInvoiceFromHistory()">+ New Invoice</button>
       <div id="historyList"></div>
     </div>
     <button class="back-btn" id="historyBackBtn" onclick="hideHistory()">← Back, No Data Will Be Lost</button>
@@ -958,6 +959,7 @@ function applyStaticTranslations(){
   set("incBackBtn","← Atrás, No Se Perderá Información","← Back, No Data Will Be Lost");
   set("historyTitle","Historial de Facturas","Invoice History");
   set("historyDesc","Cada factura que has completado y compartido o descargado. Toca una para verla o generarla de nuevo.","Every invoice you've completed and shared or downloaded. Tap one to view or generate it again.");
+  set("historyNewInvoiceBtn","+ Nueva Factura","+ New Invoice");
   set("historyBackBtn","← Atrás, No Se Perderá Información","← Back, No Data Will Be Lost");
   set("settingsTitle","Información de mi Negocio","My Business Information");
   set("settingsDesc","Esto aparece como \"De\" en cada factura que crees en este dispositivo.","This appears as the \"From\" on every invoice you create on this device.");
@@ -1054,6 +1056,7 @@ function showHistory(){
   hideAllPanels();
   setActiveNavButton("navHistory");
   document.getElementById("historyPanel").style.display="block";
+  historyShownCount=HISTORY_PAGE_SIZE;
   renderHistoryList();
 }
 function hideHistory(){
@@ -1124,22 +1127,54 @@ function saveSettingsForm(){
   backBtn.classList.remove("action-btn-danger");
   backBtn.classList.add("action-btn-affirm");
 }
+// "123 Main St Apt #4, Long Beach CA 90810" -> "123 Main St, Apt #4" (street plus unit, no city/state/zip)
+function historyStreetWithUnit(addr){
+  if(!addr) return "";
+  const p=parseAddressIntoParts(addr);
+  const street=p.street||addr;
+  if(!p.unit) return street;
+  const labelMatch=addr.match(/\b(unit|apt\.?|apartment|suite|ste\.?)(?=[\s#])/i);
+  const word=labelMatch?labelMatch[1].toLowerCase().replace(".",""):"apt";
+  const label=word==="unit"?"Unit":(word==="suite"||word==="ste")?"Suite":"Apt";
+  const unitId=p.unit.split(/\s+/)[0].replace(/^#/,"");
+  return `${street}, ${label} #${unitId}`;
+}
+const HISTORY_PAGE_SIZE=5;
+let historyShownCount=HISTORY_PAGE_SIZE;
 function renderHistoryList(){
   const el=document.getElementById("historyList");
   if(!invoiceHistory.length){el.innerHTML=`<div style="font-size:13px;color:#888;padding:8px 0;">${t("Aún no hay facturas. Las facturas que completes y compartas o descargues aparecerán aquí.","No invoices yet. Invoices you complete and share or download will show up here.")}</div>`;return;}
-  el.innerHTML=invoiceHistory.map((h,i)=>{
+  // Newest first by creation time. Keep each entry's real index so viewHistoryInvoice(i) still opens the right one.
+  const ordered=invoiceHistory.map((h,i)=>({h,i})).sort((a,b)=>{
+    const ta=Date.parse(a.h.created_at)||0, tb=Date.parse(b.h.created_at)||0;
+    return tb-ta || a.i-b.i;
+  });
+  const shown=ordered.slice(0,historyShownCount);
+  let html=shown.map(({h,i})=>{
     const d=h.invoiceData;
-    const dateStr=d.date||"";
+    const dateStr=formatDisplayDate(d.date||"");
     const customer=d.ordered_by||d.bill_to_name||"";
-    const street=parseAddressIntoParts(d.job_address||"").street||d.job_address||"";
+    const street=historyStreetWithUnit(d.job_address||"");
     const laborTotal=(d.work_items||[]).reduce((s,item)=>s+parseFloat(item.amount||0),0);
     const matTotal=(d.materials_items||[]).reduce((s,item)=>s+parseFloat(item.amount||0),0);
     const total=fmt(laborTotal+matTotal);
     return `<div class="incomplete-item" onclick="viewHistoryInvoice(${i})">
-      <div class="incomplete-title">#${h.invNum} · ${dateStr} · ${customer}${street?" · "+street:""} · ${total}</div>
-      <div class="incomplete-sub">${t("Toca para ver","Tap to view")}</div>
+      <div class="incomplete-title">#${h.invNum} · ${dateStr} · ${customer}${street?" · "+street:""}</div>
+      <div class="incomplete-sub" style="display:flex;justify-content:space-between;align-items:center;"><span style="font-weight:700;color:#111;font-size:14px;">${total}</span><span>${t("Toca para ver","Tap to view")}</span></div>
     </div>`;
   }).join("");
+  if(ordered.length>historyShownCount){
+    html+=`<button class="back-btn" id="historyShowMoreBtn" onclick="showMoreHistory()">${t("Ver más","Show more")} (${ordered.length-historyShownCount})</button>`;
+  }
+  el.innerHTML=html;
+}
+function showMoreHistory(){
+  historyShownCount+=HISTORY_PAGE_SIZE;
+  renderHistoryList();
+}
+function startNewInvoiceFromHistory(){
+  hideHistory();
+  resetChat();
 }
 function viewHistoryInvoice(i){
   const h=invoiceHistory[i];
@@ -1521,6 +1556,24 @@ function showYearClarifyChips(missingItem,thisYear,invoiceDataRef){
   area.appendChild(wrap);
 }
 
+// Two buttons for when the AI itself asks "was that this year, or a different year?" during the
+// interview. Tapping one sends the answer as the user's reply; the AI handles the rest
+// (for "different year" it asks which year, per the system prompt's YEAR CLARIFICATION rule).
+function showAIYearQuestionChips(){
+  const area=document.getElementById("chipArea");area.innerHTML="";
+  const thisYear=new Date().getFullYear();
+  const wrap=document.createElement("div");
+  wrap.style.cssText="display:flex;gap:8px;justify-content:center;width:100%;";
+  const chipDifferent=document.createElement("div");chipDifferent.className="chip danger";
+  chipDifferent.textContent=t("Un año diferente","A different year");
+  chipDifferent.onclick=()=>{area.innerHTML="";document.getElementById("userInput").value=t("Fue un año diferente","It was a different year");sendMsg();};
+  const chipThis=document.createElement("div");chipThis.className="chip new";
+  chipThis.textContent=t(`Este año (${thisYear})`,`This year (${thisYear})`);
+  chipThis.onclick=()=>{area.innerHTML="";document.getElementById("userInput").value=t(`Fue este año (${thisYear})`,`It was this year (${thisYear})`);sendMsg();};
+  wrap.appendChild(chipDifferent);wrap.appendChild(chipThis);
+  area.appendChild(wrap);
+}
+
 let awaitingDraftPdfStep=false; // true after photos step is shown but before the draft invoice preview is revealed
 let awaitingPostSaveChoice=false; // true right after Save and Finish Later, until the user picks Continue or Return to main screen
 
@@ -1536,6 +1589,35 @@ function finalizeInvoiceData(d){
     "✅ ¡Listo! Agrega tus fotos abajo si quieres. Luego toca \"Siguiente Paso\" para generar un PDF de prueba — podrás hacer cambios antes de enviarlo.",
     "✅ Done! Add any photos below if you'd like. Then tap \"Next Step\" to generate a draft PDF — you'll be able to make any changes before sending it."
   ));
+}
+
+// The AI's reply is a list of content blocks; the text is not guaranteed to be the first one.
+// Join every text block; if there is none, throw an error that says what actually came back.
+function extractReplyText(data){
+  if(data&&data.error){
+    const e=data.error;
+    throw new Error(typeof e==="string"?e:(e.message||e.type||JSON.stringify(e)));
+  }
+  const blocks=Array.isArray(data&&data.content)?data.content:[];
+  const text=blocks.filter(b=>b&&b.type==="text"&&typeof b.text==="string").map(b=>b.text).join("\n").trim();
+  if(text) return text;
+  const types=blocks.map(b=>b&&b.type).filter(Boolean).join(", ")||"none";
+  throw new Error(`AI reply had no text (stop_reason: ${(data&&data.stop_reason)||"unknown"}; blocks: ${types})`);
+}
+// Turns a failed HTTP response from the server into the real error message, whatever shape it has.
+async function httpErrorMessage(res){
+  const raw=await res.text().catch(()=>"");
+  let msg="";
+  try{
+    const j=JSON.parse(raw);
+    const e=j.error!==undefined?j.error:j;
+    msg=typeof e==="string"?e:(e.message||(e.error&&e.error.message)||j.message||"");
+  }catch(_){ msg=raw.slice(0,200); }
+  return `HTTP ${res.status}${msg?": "+msg:""}`;
+}
+function describeFetchError(e,seconds){
+  if(e&&e.name==="AbortError") return t(`Sin respuesta después de ${seconds} segundos`,`No response after ${seconds} seconds`);
+  return (e&&e.message)||t("Falló la conexión","Connection failed");
 }
 
 async function callClaude(userText,isRetry){
@@ -1554,10 +1636,10 @@ async function callClaude(userText,isRetry){
         signal:controller.signal
       });
       clearTimeout(timeoutId);
-      if(!res.ok){const err=await res.json().catch(()=>({}));if(res.status===429||res.status===529){await new Promise(r=>setTimeout(r,3000*(attempt+1)));continue;}throw new Error(err.error?.message||`HTTP ${res.status}`);}
+      if(!res.ok){const errMsg=await httpErrorMessage(res);if((res.status===429||res.status===529)&&attempt<2){await new Promise(r=>setTimeout(r,3000*(attempt+1)));continue;}throw new Error(errMsg);}
       const data=await res.json();
+      let reply=extractReplyText(data);
       removeTyping();
-      let reply=data.content[0].text;
       // The AI is instructed to ask a year-clarification question when a date is missing a year.
       // It sometimes states the wrong "current year" despite being given the correct one in its
       // instructions, so detect this specific pattern and correct it before it enters the
@@ -1600,13 +1682,13 @@ async function callClaude(userText,isRetry){
       addAIMsg(reply);
       setTimeout(()=>smartChips(reply), 100);
       return;
-    }catch(e){if(attempt===2){removeTyping();showError(e.message||"Connection failed");return;}}
+    }catch(e){if(attempt===2){removeTyping();showError(describeFetchError(e,45));return;}}
   }
 }
 
 function showError(msg){
   const box=document.getElementById("chatBox");
-  const d=document.createElement("div");d.className="msg error";d.textContent=t("Error. Toca Reintentar.","Connection error. Tap Retry.");
+  const d=document.createElement("div");d.className="msg error";d.textContent=t("Error. Toca Reintentar.","Connection error. Tap Retry.")+(msg?`\n(${msg})`:"");d.style.whiteSpace="pre-line";
   box.appendChild(d);
   const btn=document.createElement("button");btn.className="retry-btn";btn.textContent=t("↺ Reintentar","↺ Retry");
   btn.onclick=()=>{btn.remove();d.remove();callClaude(lastUserText,true);};
@@ -1654,8 +1736,12 @@ function smartChips(reply){
   if((lower.includes("type of invoice")||lower.includes("tipo de factura")||lower.includes("what type")||(lower.includes("labor")&&lower.includes("materials")&&lower.includes("only")))&&(lower.includes("?")||lower.includes("need"))){
     if(convStage==="invoice_type"){setChips("invoice_type"); return;}
   }
+  // Year clarification asked by the AI during the interview ("this year (2026), or a different year?")
+  if(/(this year|este año)[\s\S]{0,40}(different year|año diferente|otro año)/.test(lower)){
+    showAIYearQuestionChips(); return;
+  }
   // Client type
-  if((lower.includes("bplw management")||lower.includes("bplw")) && (lower.includes("different client")||lower.includes("otro cliente")||lower.includes("or a different"))){
+  if((lower.includes("bplw management")||lower.includes("bplw")) && (lower.includes("different client")||lower.includes("otro cliente")||lower.includes("cliente diferente")||lower.includes("or a different")||lower.includes("o un cliente"))){
     setChips("client_type"); return;
   }
   // Generic mode: client selection (no BPLW/partner concept)
@@ -2176,12 +2262,41 @@ function formatPhone(raw){
 }
 function dateHasYear(dateStr){
   if(!dateStr) return true; // blank dates aren't this check's concern
-  return /\b\d{4}\b/.test(dateStr);
+  if(/\b\d{4}\b/.test(dateStr)) return true;
+  // A numeric date with a 2-digit year (e.g. "7/13/26", "7-13-26") already says which year it is.
+  return /\b\d{1,2}[\/\-.]\d{1,2}[\/\-.]'?\d{2}\b/.test(dateStr);
+}
+// Turns any date the AI or user produced ("June 5, 2026", "06/05/26", "2026-06-05",
+// "5 de junio de 2026") into month/day/year with no leading zeros ("6/5/2026").
+// Anything it can't confidently read is returned unchanged, so no data is ever lost.
+const MONTH_NAMES={jan:1,january:1,ene:1,enero:1,feb:2,february:2,febrero:2,mar:3,march:3,marzo:3,
+  apr:4,april:4,abr:4,abril:4,may:5,mayo:5,jun:6,june:6,junio:6,jul:7,july:7,julio:7,aug:8,august:8,
+  ago:8,agosto:8,sep:9,sept:9,september:9,septiembre:9,setiembre:9,oct:10,october:10,octubre:10,
+  nov:11,november:11,noviembre:11,dec:12,december:12,dic:12,diciembre:12};
+function parseDateParts(dateStr){
+  if(!dateStr||typeof dateStr!=="string") return null;
+  const s=dateStr.trim().toLowerCase();
+  const fullYear=y=>{const n=parseInt(y,10);return y.length<=2?2000+n:n;};
+  const ok=(m,d,y)=>(m>=1&&m<=12&&d>=1&&d<=31&&y>=1900&&y<=2100)?{m,d,y}:null;
+  let r;
+  if((r=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:t.*)?$/))) return ok(+r[2],+r[3],+r[1]);
+  if((r=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.]'?(\d{2}|\d{4})$/))) return ok(+r[1],+r[2],fullYear(r[3]));
+  // "June 5, 2026" / "Jun. 5th 2026"
+  if((r=s.match(/^([a-záéíóú]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/))&&MONTH_NAMES[r[1]]) return ok(MONTH_NAMES[r[1]],+r[2],+r[3]);
+  // "5 de junio de 2026" / "5 June 2026"
+  if((r=s.match(/^(\d{1,2})\s+(?:de\s+)?([a-záéíóú]+)\.?,?\s+(?:de\s+|del\s+)?(\d{4})$/))&&MONTH_NAMES[r[2]]) return ok(MONTH_NAMES[r[2]],+r[1],+r[3]);
+  return null;
+}
+function formatDisplayDate(dateStr){
+  const p=parseDateParts(dateStr);
+  return p?`${p.m}/${p.d}/${p.y}`:(dateStr||"");
 }
 function insertConfirmedYear(dateStr,year){
   // "6/6/26" -> "6/6/2026" (replace a trailing 2-digit year)
   const twoDigitYear=dateStr.match(/^(.*\/)(\d{2})$/);
   if(twoDigitYear) return twoDigitYear[1]+year;
+  // Bare numeric month/day (e.g. "6/6") -> "6/6/2026"
+  if(/^\s*\d{1,2}\/\d{1,2}\s*$/.test(dateStr)) return `${dateStr.trim()}/${year}`;
   // No recognizable year token at all (e.g. "June 6") -> append it
   return `${dateStr}, ${year}`;
 }
@@ -2218,7 +2333,7 @@ function showInvoicePreview(d,viewNum){
     html+=`<div class="invoice-preview">
       ${notice}
       <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;">${t("Factura — Trabajo y Materiales","Invoice — Labor & Materials")} <span class="tag combined">${t("Trabajo y Materiales","Labor & Materials")}</span></h3>
-      <div style="font-size:12px;color:#888;">#${viewNum||laborNum} &nbsp;·&nbsp; ${d.date}</div>
+      <div style="font-size:12px;color:#888;">#${viewNum||laborNum} &nbsp;·&nbsp; ${formatDisplayDate(d.date)}</div>
       <hr class="inv-sep">
       <div class="inv-label">${t("De","From")}</div><div>${displayName}<br>${contractorInfo.address}<br>${contractorInfo.phone}</div>
       <hr class="inv-sep">
@@ -2232,7 +2347,7 @@ function showInvoicePreview(d,viewNum){
       <div style="display:flex;justify-content:space-between;font-weight:600;padding:4px 0;border-top:1px solid #eee;margin-top:4px;"><span>${t("Subtotal — Trabajo","Subtotal — Labor")}</span><span>${fmt(laborTotal)}</span></div>
       <hr class="inv-sep">
       <div class="inv-label">${t("Materiales / Reembolso","Materials / Reimbursement")}</div>
-      ${(d.materials_items||[]).map(i=>`<div style="display:flex;justify-content:space-between;padding:3px 0;"><span>${i.vendor?i.vendor+" — ":""}${i.desc}${i.date?" ("+i.date+")":""}</span><span style="font-weight:600;">${fmt(i.amount)}</span></div>`).join("")}
+      ${(d.materials_items||[]).map(i=>`<div style="display:flex;justify-content:space-between;padding:3px 0;"><span>${i.vendor?i.vendor+" — ":""}${i.desc}${i.date?" ("+formatDisplayDate(i.date)+")":""}</span><span style="font-weight:600;">${fmt(i.amount)}</span></div>`).join("")}
       <div style="display:flex;justify-content:space-between;font-weight:600;padding:4px 0;border-top:1px solid #eee;margin-top:4px;"><span>${t("Subtotal — Materiales","Subtotal — Materials")}</span><span>${fmt(matTotal)}</span></div>
       <hr class="inv-sep">
       <div style="display:flex;justify-content:space-between;font-weight:700;font-size:15px;"><span>${t("Total","Total")}</span><span>${fmt(grandTotal)}</span></div>
@@ -2250,7 +2365,7 @@ function showInvoicePreview(d,viewNum){
     html+=`<div class="invoice-preview">
       ${notice}
       <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;">${t("Factura — Trabajo","Invoice — Labor")} <span class="tag labor">${t("Trabajo","Labor")}</span></h3>
-      <div style="font-size:12px;color:#888;">#${viewNum||laborNum} &nbsp;·&nbsp; ${d.date}</div>
+      <div style="font-size:12px;color:#888;">#${viewNum||laborNum} &nbsp;·&nbsp; ${formatDisplayDate(d.date)}</div>
       <hr class="inv-sep">
       <div class="inv-label">${t("De","From")}</div><div>${displayName}<br>${contractorInfo.address}<br>${contractorInfo.phone}</div>
       <hr class="inv-sep">
@@ -2273,7 +2388,7 @@ function showInvoicePreview(d,viewNum){
     html+=`<div class="invoice-preview" style="margin-top:1rem;">
       ${notice}
       <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;">${t("Factura — Materiales","Invoice — Materials")} <span class="tag mat">${t("Materiales","Materials")}</span></h3>
-      <div style="font-size:12px;color:#888;">#${viewNum||matNum} &nbsp;·&nbsp; ${d.date}</div>
+      <div style="font-size:12px;color:#888;">#${viewNum||matNum} &nbsp;·&nbsp; ${formatDisplayDate(d.date)}</div>
       <hr class="inv-sep">
       <div class="inv-label">${t("De","From")}</div><div>${displayName}<br>${contractorInfo.address}<br>${contractorInfo.phone}</div>
       <hr class="inv-sep">
@@ -2283,7 +2398,7 @@ function showInvoicePreview(d,viewNum){
       <div><span class="inv-label">${t("Dirección del Trabajo","Job Address")}</span>&nbsp;${d.job_address}</div>
       <hr class="inv-sep">
       <div class="inv-label">${t("Materiales / Reembolso","Materials / Reimbursement")}</div>
-      ${(d.materials_items||[]).map(i=>`<div style="display:flex;justify-content:space-between;padding:3px 0;"><span>${i.vendor?i.vendor+" — ":""}${i.desc}${i.date?" ("+i.date+")":""}</span><span style="font-weight:600;">${fmt(i.amount)}</span></div>`).join("")}
+      ${(d.materials_items||[]).map(i=>`<div style="display:flex;justify-content:space-between;padding:3px 0;"><span>${i.vendor?i.vendor+" — ":""}${i.desc}${i.date?" ("+formatDisplayDate(i.date)+")":""}</span><span style="font-weight:600;">${fmt(i.amount)}</span></div>`).join("")}
       <hr class="inv-sep">
       <div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px;"><span>${t("Total Materiales","Total Materials")}</span><span>${fmt(matTotal)}</span></div>
       ${!viewNum?`<button class="correct-btn" onclick="showCorrectionMenu('materials')">✏️ ${t("Algo necesita corrección","Something needs correcting")}</button>`:""}
@@ -2568,11 +2683,11 @@ async function translateForPDF(d){
       signal:controller.signal
     });
     clearTimeout(timeoutId);
-    if(!res.ok) return translated;
+    if(!res.ok) throw new Error(await httpErrorMessage(res));
     const data=await res.json();
-    const replyText=data.content[0].text;
+    const replyText=extractReplyText(data);
     const jm=replyText.match(/\{[\s\S]*\}/);
-    if(!jm) return translated;
+    if(!jm) throw new Error(t("la traducción no devolvió JSON","translation reply had no JSON"));
     const result=JSON.parse(jm[0]);
     if(result.date) translated.date=result.date;
     if(Array.isArray(result.work_items)){
@@ -2583,7 +2698,13 @@ async function translateForPDF(d){
     }
     return translated;
   }catch(e){
-    return translated; // any failure: fall back to the original (untranslated) data rather than blocking PDF generation
+    // Any failure: fall back to the original (untranslated) data rather than blocking PDF
+    // generation, but say so and show the real reason instead of failing silently.
+    addAIMsg(t(
+      `⚠️ No se pudo traducir la factura (${describeFetchError(e,20)}). El PDF está en el idioma original.`,
+      `⚠️ Couldn't translate the invoice (${describeFetchError(e,20)}). The PDF is in the original language.`
+    ));
+    return translated;
   }
 }
 
@@ -2624,7 +2745,7 @@ async function buildPDF(type,forceNum){
     isFreshAssignment=true;
   }
   doc.setFontSize(10);doc.setFont("helvetica","normal");
-  doc.text(`Invoice #${invNum}   ·   ${d.date}`,W-M-16,y+26,{align:"right"});
+  doc.text(`Invoice #${invNum}   ·   ${parseDateParts(invoiceData.date)?formatDisplayDate(invoiceData.date):d.date}`,W-M-16,y+26,{align:"right"});
   y+=56;
   secLabel("Bill To");
   doc.setFontSize(10);doc.setFont("helvetica","bold");doc.setTextColor(20);doc.text(d.bill_to_name,M,y);y+=14;
@@ -2646,7 +2767,7 @@ async function buildPDF(type,forceNum){
     items.forEach(item=>{
       ensureRoom(20);
       doc.setFontSize(10);doc.setFont("helvetica","normal");doc.setTextColor(20);
-      const lineText=(!isLaborSection&&item.vendor)?`${item.vendor} — ${item.desc}${item.date?" ("+item.date+")":""}`:item.desc;
+      const lineText=(!isLaborSection&&item.vendor)?`${item.vendor} — ${item.desc}${item.date?" ("+formatDisplayDate(item.date)+")":""}`:item.desc;
       const lines=doc.splitTextToSize(lineText,cw-90);doc.text(lines,M,y);
       const amt=parseFloat(item.amount);sectionTotal+=amt;
       doc.text(fmt(amt),W-M,y,{align:"right"});y+=lines.length*14+6;
