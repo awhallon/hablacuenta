@@ -2,7 +2,7 @@
 
 _Last updated: 2026-12-23 (Batch A)_
 
-## Status: Batch A (7 fixes) built and tested, committed locally, NOT pushed — waiting for Andy's approval
+## Status: Batch A live on main (commit 262e1d8, pushed 2026-12-23). Next: Batch B.
 
 Test suite: 767 passed, 0 failed (was 724). Batch A changed 6 old test
 expectations on purpose: 2-digit years ("5/5/26") now count as having a year
@@ -41,7 +41,7 @@ Repos: awhallon/hablacuenta (index.html = whole app, run_tests.js, HANDOFF.md)
 and awhallon/alfonso-invoice-api (server.js, auto-deployed by Render; already
 fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home screen.
 
-### BATCH A: fixes (built 2026-12-23, awaiting approval to push)
+### BATCH A: fixes (DONE — live on main 2026-12-23, commit 262e1d8)
 1. History: show the unit number with the street, like "123 Main St, Apt #4".
 2. Spanish: BPLW chips don't appear. smartChips() checks "otro cliente" but
    the AI says "cliente diferente".
