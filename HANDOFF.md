@@ -1,15 +1,14 @@
 # Hablacuenta — Handoff Notes
 
-_Last updated: 2026-12-23 (Batch B built, proposal written)_
+_Last updated: 2026-12-23 (Batch B on main, proposal written)_
 
 ## Status
 
 - **Done:** Batch A (live on main, commit 262e1d8). Batch B, all 9 items
-  (committed on branch `claude/funny-gauss-yqobkw`, NOT pushed, NOT live).
+  (commit 412e24d, pushed to main 2026-12-23 with Andy's approval).
   Server-protection proposal written below, nothing built.
-- **Next:** Andy approves pushing the branch, then separately says "update
-  main" to make it live (the site is believed to publish from main; GitHub would
-  not show the Pages setting). Then the phone checks.
+- **Next:** Andy checks Batch B on the phone. Not yet tested: the live AI with
+  the changed date questions, a real Android phone, Andy's real saved invoices.
 - **After that:** stop. The Backlog stays unbuilt until Andy picks from it.
 - **Waiting on Andy:** see "Open questions" (first one is about Save Invoice).
 
@@ -84,7 +83,7 @@ fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home sc
 7. Both AI calls read data.content[0].text. Find the text block instead, and
    show the real error.
 
-### BATCH B: rebuild (DONE 2026-12-23 — on the branch, not pushed, not live)
+### BATCH B: rebuild (DONE — pushed to main 2026-12-23, commit 412e24d)
 1. Back from the address step should show the address chips again.
 2. Photo step: remove the text box and move Add Job Photo into its place,
    above the black line.
