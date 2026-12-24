@@ -30,20 +30,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .header-top{display:flex;align-items:center;justify-content:space-between;gap:10px;}
 .header-title{font-size:15px;font-weight:600;color:#111;}
 .header-sub{font-size:12px;color:#888;margin-top:2px;}
-.header-right{display:flex;flex-direction:column;align-items:flex-end;gap:6px;}
-.lang-toggle{display:flex;border:1px solid #E5E7EB;border-radius:20px;overflow:hidden;}
 .attn-highlight{animation:attnPulse 1.6s ease-in-out infinite;}
-.lang-toggle.attn-highlight{border-radius:20px;border:2px solid #FACC15;background:#FEF9E7;}
 @keyframes attnPulse{
   0%{box-shadow:0 0 0 0 rgba(250,204,21,0.85);}
   70%{box-shadow:0 0 0 14px rgba(250,204,21,0);}
   100%{box-shadow:0 0 0 0 rgba(250,204,21,0);}
 }
-.lang-btn{padding:5px 13px;font-size:12px;font-weight:500;cursor:pointer;border:none;background:transparent;color:#888;}
-.lang-btn.active{background:#111;color:#fff;}
-.lang-toggle-group{display:flex;flex-direction:column;gap:4px;align-items:stretch;}
-.lang-toggle-labeled{display:flex;align-items:center;justify-content:flex-end;gap:6px;}
-.lang-toggle-label{font-size:12px;color:#999;white-space:nowrap;}
 .chip.type-labor{border-color:#16A34A;color:#166534;background:#DCFCE7;}
 .chip.type-materials{border-color:#CA8A04;color:#854F0B;background:#FEF9C3;}
 .chip.type-combined{border-color:#7C3AED;color:#5B21B6;background:#F5EEFF;}
@@ -81,6 +73,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;}
 .chip{padding:8px 16px;border-radius:20px;border:1px solid #E5E7EB;background:#fff;color:#111;cursor:pointer;font-size:13px;font-weight:500;}
 .chip:active{transform:scale(0.97);}
+.chip.lang-choice{flex:1 1 0;padding:16px 8px;font-size:18px;font-weight:600;text-align:center;border:1.5px solid #111;}
 .chip.new{border-color:#1D9E75;color:#0F6E56;background:#F0FDF9;}
 .chip.warn{border-color:#F59E0B;color:#92400E;background:#FFFBEB;}
 .chip.danger{border-color:#DC2626;color:#B91C1C;background:#FEF2F2;}
@@ -170,24 +163,6 @@ input[type=file]{display:none;}
       <div>
         <div class="header-title" id="headerTitleText">Alfonso Sanchez Property Services</div>
         <div class="header-sub" id="headerSubText">Invoice Assistant</div>
-      </div>
-      <div class="header-right">
-        <div class="lang-toggle-group" id="headerLangToggles">
-          <div class="lang-toggle-labeled">
-            <span class="lang-toggle-label" id="convLangLabel">Talk to me in</span>
-            <div class="lang-toggle">
-              <button class="lang-btn" id="btnES" onclick="setLang('es')">ES</button>
-              <button class="lang-btn active" id="btnEN" onclick="setLang('en')">EN</button>
-            </div>
-          </div>
-          <div class="lang-toggle-labeled">
-            <span class="lang-toggle-label" id="invoiceLangLabel">Invoice in</span>
-            <div class="lang-toggle" id="invoiceLangToggle">
-              <button class="lang-btn" id="btnInvES" onclick="setInvoiceLang('es')">ES</button>
-              <button class="lang-btn active" id="btnInvEN" onclick="setInvoiceLang('en')">EN</button>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
     <div class="nav-links">
@@ -971,8 +946,6 @@ When you have EVERYTHING respond ONLY with valid JSON:
 function applyStaticTranslations(){
   const set=(id,es,en)=>{const el=document.getElementById(id);if(el)el.textContent=t(es,en);};
   set("headerSubText","Asistente de Facturas","Invoice Assistant");
-  set("convLangLabel","Háblame en","Talk to me in");
-  set("invoiceLangLabel","Factura en","Invoice in");
   set("navUncompleted","Pendientes","Uncompleted");
   set("navHistory","Historial","History");
   set("navClients","Mis Clientes","My Clients");
@@ -1025,16 +998,8 @@ function applyStaticTranslations(){
 
 // Puts the current language choices on screen.
 function showLanguageChoices(){
-  document.getElementById("btnES").classList.toggle("active",lang==="es");
-  document.getElementById("btnEN").classList.toggle("active",lang==="en");
-  document.getElementById("btnInvES").classList.toggle("active",invoiceLang==="es");
-  document.getElementById("btnInvEN").classList.toggle("active",invoiceLang==="en");
   document.getElementById("userInput").placeholder=t("Escribe aquí...","Type here...");
   applyStaticTranslations();
-}
-// The switches at the top are only for first-time setup. After that the languages live in My Info.
-function updateHeaderLangToggles(){
-  document.getElementById("headerLangToggles").style.display=isFirstTimeUser()?"flex":"none";
 }
 function setLang(l){
   lang=l;
@@ -1052,7 +1017,6 @@ function setInvoiceLang(l){
   invoiceLang=l;
   saveLang("invoice_lang",l);
   showLanguageChoices();
-  unhighlightInvoiceLangToggle();
   // During first-time onboarding, tapping the invoice toggle completes the welcome sequence —
   // advance to the final explanation + Continue button, replacing the current welcome message.
   if(isFirstTimeUser() && onboardingStage==="invoiceLang"){
@@ -1381,7 +1345,6 @@ function resetChat(){
   messages=[];lastUserText="";lastStreet="";currentOrderedBy="";convStage="invoice_type";newAddrState=null;newClientState=null;guidedAddrState=null;addedFromManager=false;
   awaitingPhotoChoice=false;awaitingInvoiceTypeChoice=false;awaitingPostSaveChoice=false;
   closeHistoryView();
-  updateHeaderLangToggles();
   invoiceData=null;jobPhotos=[];receipts=[];invoiceType="both";
   pendingPhotoChipMsg=null;carriedNotes="";draftFromSaved=false;stepMarks={};bubbleMarks={};addressStepAt=-1;
   setDraftStep(null);
@@ -1406,27 +1369,22 @@ let onboardingStage=!loadLang("app_lang")?"lang":!loadLang("invoice_lang")?"invo
 function showWelcomeMessage(){
   if(onboardingStage==="lang"){
     addAIMsg(
-      "Welcome to Hablacuenta! 👋 The first thing to decide is which language you'd like to use when using this app. Tap ES or EN in the upper right hand corner. You can change your language selection anytime in My Info.\n\n¡Bienvenido a Hablacuenta! 👋 Lo primero es decidir en qué idioma quieres usar esta aplicación. Toca ES o EN en la esquina superior derecha. Puedes cambiar tu selección de idioma en cualquier momento en Mis Datos."
+      "¡Bienvenido a Hablacuenta! 👋\nElige tu idioma. Puedes cambiarlo después en Mis Datos.\n\nWelcome to Hablacuenta! 👋\nChoose your language. You can change it later in My Info."
     );
-    showWelcomeToggleGraphic();
-    highlightConvLangToggle();
-    document.getElementById("chipArea").innerHTML="";
+    showLanguageChips(setLang);
     hideInputRow();
     return;
   }
   if(onboardingStage==="invoiceLang"){
-    unhighlightConvLangToggle();
     addAIMsg(t(
-      "Una de las cosas que hace que crear facturas profesionales sea tan fácil es nuestra función de traducción automática.\n\nAhora elige el idioma que quieres para la mayoría de tus facturas — toca ES o EN en \"Factura en\" arriba. Puedes cambiar esto en Mis Datos en cualquier momento si tienes clientes que hablan diferentes idiomas.",
-      "One of the things that makes creating professional invoices so easy is our automatic translation feature.\n\nNow choose the language you want for most of your invoices — tap ES or EN on \"Invoice in\" above. You can change this anytime in My Info if you have clients who speak different languages."
+      "Una de las cosas que hace que crear facturas profesionales sea tan fácil es nuestra función de traducción automática.\n\nAhora elige el idioma que quieres para la mayoría de tus facturas. Puedes cambiar esto en Mis Datos en cualquier momento si tienes clientes que hablan diferentes idiomas.",
+      "One of the things that makes creating professional invoices so easy is our automatic translation feature.\n\nNow choose the language you want for most of your invoices. You can change this anytime in My Info if you have clients who speak different languages."
     ));
-    highlightInvoiceLangToggle();
-    document.getElementById("chipArea").innerHTML="";
+    showLanguageChips(setInvoiceLang);
     hideInputRow();
     return;
   }
   // onboardingStage === "done"
-  unhighlightInvoiceLangToggle();
   addAIMsg(t(
     "Este app te ayuda a crear facturas profesionales con solo hablar — sin formularios complicados. Solo responde las preguntas y la factura se genera automáticamente.\n\nEl primer paso es ingresar tu información de negocio. Puedes ingresar tanto o tan poco como quieras por ahora — siempre puedes cambiarla después.\n\nToca \"Mis Datos\" arriba para comenzar.",
     "This app helps you create professional invoices just by talking — no complicated forms. Just answer the questions and the invoice gets built automatically.\n\nThe first step is entering your business information. You can enter as much or as little as you want right now — it can always be changed later.\n\nTap \"My Info\" above to get started."
@@ -1445,24 +1403,14 @@ function unhighlightMyInfoNavLink(){
   if(el) el.classList.remove("attn-highlight");
 }
 
-function highlightConvLangToggle(){
-  const el=document.getElementById("btnES");
-  const toggleEl=el?el.closest(".lang-toggle"):null;
-  if(toggleEl) toggleEl.classList.add("attn-highlight");
-}
-function unhighlightConvLangToggle(){
-  const el=document.getElementById("btnES");
-  const toggleEl=el?el.closest(".lang-toggle"):null;
-  if(toggleEl) toggleEl.classList.remove("attn-highlight");
-}
-
-function highlightInvoiceLangToggle(){
-  const el=document.getElementById("invoiceLangToggle");
-  if(el) el.classList.add("attn-highlight");
-}
-function unhighlightInvoiceLangToggle(){
-  const el=document.getElementById("invoiceLangToggle");
-  if(el) el.classList.remove("attn-highlight");
+// First-time setup: two plain buttons, each written in its own language.
+function showLanguageChips(choose){
+  const area=document.getElementById("chipArea");area.innerHTML="";
+  [["es","Español"],["en","English"]].forEach(([l,label])=>{
+    const chip=document.createElement("div");chip.className="chip lang-choice";chip.textContent=label;
+    chip.onclick=()=>choose(l);
+    area.appendChild(chip);
+  });
 }
 
 function showInvoiceTypeChips(){
@@ -2165,19 +2113,6 @@ function formatAIText(text){
     .replace(/:\s+(\d+\.\s)/g, ':\n$1')
     .trim();
 }
-function showWelcomeToggleGraphic(){
-  const box=document.getElementById("chatBox");
-  const d=document.createElement("div");
-  d.className="msg ai";
-  d.innerHTML=`<div style="display:flex;justify-content:center;padding:10px 0;">
-    <div style="display:flex;border:1px solid #E5E7EB;border-radius:28px;overflow:hidden;">
-      <div style="padding:10px 26px;font-size:20px;font-weight:600;background:transparent;color:#888;">ES</div>
-      <div style="padding:10px 26px;font-size:20px;font-weight:600;background:#111;color:#fff;">EN</div>
-    </div>
-  </div>`;
-  box.appendChild(d);
-  box.scrollTop=box.scrollHeight;
-}
 function addAIMsg(text){
   const box=document.getElementById("chatBox");
   const d=document.createElement("div");
@@ -2281,8 +2216,8 @@ function showInputRow(){
 function handleNextStep(){
   if(isFirstTimeUser() && (onboardingStage==="lang"||onboardingStage==="invoiceLang")){
     addAIMsg(t(
-      "Toca ES o EN arriba para continuar.",
-      "Tap ES or EN above to continue."
+      "Toca Español o English para continuar.",
+      "Tap Español or English to continue."
     ));
     return;
   }

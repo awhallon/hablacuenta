@@ -1538,20 +1538,20 @@ async function testMidConversationSaveAndResume() {
     win6.document.querySelector(".input-row").classList.contains("hidden"));
   win6.eval(`handleNextStep()`);
   check("Bug fix: tapping Next Step on stage 1 shows a helpful message instead of doing nothing",
-    win6.document.getElementById("chatBox").innerHTML.includes("Tap ES or EN above"));
+    win6.document.getElementById("chatBox").innerHTML.includes("Tap Español or English"));
 
   win6.eval(`onboardingStage = "invoiceLang"; showWelcomeMessage();`);
   check("Bug fix: input is hidden on stage 2 (invoice language)",
     win6.document.querySelector(".input-row").classList.contains("hidden"));
   win6.eval(`handleNextStep()`);
   check("Bug fix: tapping Next Step on stage 2 also shows the helpful message",
-    (win6.document.getElementById("chatBox").innerHTML.match(/Tap ES or EN above/g) || []).length === 2);
+    (win6.document.getElementById("chatBox").innerHTML.match(/Tap Español or English/g) || []).length === 2);
 
   // Confirm this interception does NOT leak into normal (non-onboarding) use of Next Step
   win6.eval(`contractorInfo = {firstName:"Test", lastName:"User", businessName:"", address:"", phone:"", mode:"bplw"}; onboardingStage = "done"; resetChat();`);
   win6.eval(`document.getElementById("userInput").value = "hello"; handleNextStep();`);
   check("Bug fix: normal Next Step usage (returning user, real text) is unaffected by the onboarding interception",
-    !win6.document.getElementById("chatBox").innerHTML.includes("Tap ES or EN above,Tap ES or EN above,Tap ES or EN above"));
+    !win6.document.getElementById("chatBox").innerHTML.includes("Tap Español or English,Tap Español or English,Tap Español or English"));
 }
 
 async function testIndexedDBPhotoStorage() {
@@ -1982,21 +1982,14 @@ async function testFirstTimeWelcomeAndOnboarding() {
     stage1Html.includes("Bienvenido a Hablacuenta"));
   check("Stage 1 does NOT yet mention the automatic translation feature (that's stage 2)",
     !stage1Html.toLowerCase().includes("translation"));
-  check("Stage 1 message directs the user to the upper right hand corner (not the vaguer 'above')",
-    stage1Html.includes("upper right hand corner"));
-  check("Stage 1 message tells the user their language selection can be changed anytime",
-    stage1Html.toLowerCase().includes("change your language selection anytime"));
-  check("Stage 1 shows an enlarged illustrative ES/EN toggle graphic after the welcome text",
-    stage1Html.includes(">ES<") && stage1Html.includes(">EN<") && stage1Html.includes("font-size:20px"));
-  check("Stage 1 shows NO chips yet (the toggle itself is the action, not a chip)",
-    win.document.getElementById("chipArea").innerHTML === "");
-  const convToggleEl = win.document.getElementById("btnES").closest(".lang-toggle");
-  check("The CONVERSATION-language toggle is highlighted at stage 1", convToggleEl.classList.contains("attn-highlight"));
-  const invToggleEl = win.document.getElementById("invoiceLangToggle");
-  check("The invoice-language toggle is NOT highlighted yet at stage 1", !invToggleEl.classList.contains("attn-highlight"));
+  check("Stage 1 message no longer sends the user to the upper right corner", !/upper right|esquina|ES or EN|ES o EN/.test(stage1Html));
+  check("Stage 1 message says where to change the language later", stage1Html.includes("in My Info") && stage1Html.includes("en Mis Datos"));
+  const langChips = () => [...win.document.querySelectorAll("#chipArea .chip")];
+  check("Stage 1 offers exactly two plain buttons: Español and English", langChips().map(c => c.textContent).join() === "Español,English");
+  check("Neither language button looks pre-selected", langChips()[0].className === langChips()[1].className);
 
-  // Tapping EN (already the default) should still advance the stage, since it's a deliberate choice
-  win.eval(`setLang('en')`);
+  // Tapping English (already the default) should still advance the stage, since it's a deliberate choice
+  langChips()[1].click();
   await wait(100);
   check("Tapping the conversation toggle advances onboardingStage to 'invoiceLang'",
     win.eval('onboardingStage') === "invoiceLang");
@@ -2007,15 +2000,10 @@ async function testFirstTimeWelcomeAndOnboarding() {
     stage2Html.toLowerCase().includes("translation"));
   check("Stage 2 message explains they can change the invoice language later for different clients",
     stage2Html.toLowerCase().includes("clients") || stage2Html.toLowerCase().includes("clientes"));
-  check("Stage 2 shows no chips (the toggle is the action)", win.document.getElementById("chipArea").innerHTML === "");
-  const convToggleElStage2 = win.document.getElementById("btnES").closest(".lang-toggle");
-  check("The conversation-language toggle is NO LONGER highlighted at stage 2",
-    !convToggleElStage2.classList.contains("attn-highlight"));
-  check("The invoice-language toggle IS highlighted at stage 2",
-    win.document.getElementById("invoiceLangToggle").classList.contains("attn-highlight"));
+  check("Stage 2 offers the same two buttons", langChips().map(c => c.textContent).join() === "Español,English");
 
-  // Tapping the invoice toggle should advance to the final stage
-  win.eval(`setInvoiceLang('en')`);
+  // Choosing the invoice language should advance to the final stage
+  langChips()[1].click();
   await wait(100);
   check("Tapping the invoice toggle advances onboardingStage to 'done'", win.eval('onboardingStage') === "done");
 
@@ -2029,8 +2017,6 @@ async function testFirstTimeWelcomeAndOnboarding() {
     stage3Html.includes("My Info"));
   check("Stage 3 does NOT show the normal 'What type of invoice' greeting yet",
     !stage3Html.includes("What type of invoice do you need"));
-  check("Invoice-language toggle highlight is cleared by stage 3",
-    !win.document.getElementById("invoiceLangToggle").classList.contains("attn-highlight"));
   check("Stage 3 shows no chips at all (the nav link itself is the call to action)",
     win.document.getElementById("chipArea").innerHTML === "");
   check("The My Info nav link IS highlighted at stage 3",
@@ -2096,11 +2082,11 @@ async function testDualLanguageToggle() {
   const win = dom.window;
   await wait(300);
 
-  // Both toggles should exist independently in the header
-  check("Conversation language toggle (ES/EN) exists", !!win.document.getElementById("btnES") && !!win.document.getElementById("btnEN"));
-  check("Invoice language toggle (separate ES/EN) exists", !!win.document.getElementById("btnInvES") && !!win.document.getElementById("btnInvEN"));
-  check("The two toggles are genuinely distinct DOM elements, not aliases of each other",
-    win.document.getElementById("btnES") !== win.document.getElementById("btnInvES"));
+  // Both settings exist independently in My Info
+  const talkSel = win.document.getElementById("setTalkLang"), invSel = win.document.getElementById("setInvLang");
+  check("Conversation language setting exists, with both languages", !!talkSel && talkSel.options.length === 2);
+  check("Invoice language setting exists, with both languages", !!invSel && invSel.options.length === 2);
+  check("The two settings are genuinely distinct", talkSel !== invSel);
 
   // By default both start in English, but they are fully independent — no auto-sync at all
   check("Default: invoiceLang matches lang (both English) on a fresh load", win.eval('invoiceLang') === win.eval('lang'));
@@ -2814,80 +2800,6 @@ async function testBillingSetupDropdownReorderedAndReworded() {
     win.document.getElementById("optBplw").textContent.includes("Andrew Whallon") && win.document.getElementById("optBplw").textContent.includes("Richard Baisz"));
 }
 
-async function testToggleLabelFontSizeIncreased() {
-  console.log("\n=== TEST SUITE 43: Toggle Label Font Size Increased (regression for Andy's reported readability issue) ===");
-  const dom = freshDom();
-  const win = dom.window;
-  await wait(300);
-
-  const styleBlock = win.document.querySelector("style").textContent;
-  const labelRuleMatch = styleBlock.match(/\.lang-toggle-label\{([^}]*)\}/);
-  check("The .lang-toggle-label CSS rule exists", !!labelRuleMatch);
-  if (labelRuleMatch) {
-    const fontSizeMatch = labelRuleMatch[1].match(/font-size:(\d+)px/);
-    check("Toggle label font size is larger than the old 10px (increased for readability)",
-      !!fontSizeMatch && parseInt(fontSizeMatch[1], 10) > 10,
-      `found: ${fontSizeMatch ? fontSizeMatch[1] + "px" : "no match"}`);
-  }
-
-  // Confirm the labels themselves are still present and correctly say what they should
-  check("'Talk to me in' label is present", win.document.getElementById("convLangLabel").textContent === "Talk to me in");
-  check("'Invoice in' label is present", win.document.getElementById("invoiceLangLabel").textContent === "Invoice in");
-}
-
-async function testInvoiceLangToggleHighlightOnOnboarding() {
-  console.log("\n=== TEST SUITE 44: Invoice Language Toggle Highlight During Sequenced Onboarding ===");
-  const dom = freshDom();
-  const win = dom.window;
-  await wait(300);
-
-  // At stage 1 (conversation language), the invoice toggle should NOT be highlighted yet —
-  // only the conversation toggle is, since the sequence hasn't reached the invoice step.
-  check("isFirstTimeUser() is true on a fresh device", win.eval('isFirstTimeUser()') === true);
-  const toggleEl = win.document.getElementById("invoiceLangToggle");
-  check("The invoice-language toggle element exists and has a dedicated ID", !!toggleEl);
-  check("The invoice-language toggle is NOT highlighted at stage 1 (only the conversation toggle is)",
-    !toggleEl.classList.contains("attn-highlight"));
-  const convToggle = win.document.getElementById("btnES").closest(".lang-toggle");
-  check("The conversation-language toggle IS highlighted at stage 1",
-    convToggle.classList.contains("attn-highlight"));
-
-  // Advancing past stage 1 (tapping the conversation toggle) should highlight the invoice toggle
-  win.eval(`setLang('en')`);
-  await wait(100);
-  check("After advancing past stage 1, the invoice-language toggle IS now highlighted",
-    win.document.getElementById("invoiceLangToggle").classList.contains("attn-highlight"));
-  check("After advancing past stage 1, the conversation-language toggle is no longer highlighted",
-    !win.document.getElementById("btnES").closest(".lang-toggle").classList.contains("attn-highlight"));
-
-  // The stage-2 message should mention the separate invoice-language toggle and translation feature
-  const chatHtml = win.document.getElementById("chatBox").innerHTML;
-  check("Stage 2 message explains the automatic translation feature and invoice language choice",
-    chatHtml.toLowerCase().includes("translation"));
-
-  // Tapping the invoice-language toggle directly should remove the highlight and advance to stage 3
-  win.eval(`setInvoiceLang('es')`);
-  check("Tapping the invoice-language toggle directly removes the highlight",
-    !win.document.getElementById("invoiceLangToggle").classList.contains("attn-highlight"));
-  check("Tapping the invoice-language toggle advances onboarding to the final 'done' stage",
-    win.eval('onboardingStage') === "done");
-
-  // Proceeding past onboarding (tapping the My Info nav link) should keep the invoice highlight off
-  win.eval(`document.getElementById("navSettings").click()`);
-  check("Tapping My Info keeps the invoice-language highlight off", !win.document.getElementById("invoiceLangToggle").classList.contains("attn-highlight"));
-
-  // A returning user (info already set) should never see either highlight at all
-  const dom2 = domWithPreseededStorage({
-    contractor_info: JSON.stringify({firstName:"Carlos", lastName:"Ruiz", businessName:"", address:"", phone:"", mode:"generic"})
-  });
-  const win2 = dom2.window;
-  await wait(300);
-  check("A returning user (not first-time) does NOT see the invoice-language toggle highlighted",
-    !win2.document.getElementById("invoiceLangToggle").classList.contains("attn-highlight"));
-  check("A returning user (not first-time) does NOT see the conversation-language toggle highlighted",
-    !win2.document.getElementById("btnES").closest(".lang-toggle").classList.contains("attn-highlight"));
-}
-
 async function testBackButtonFromSettingsDuringOnboarding() {
   console.log("\n=== TEST SUITE 45: Back Button From Settings During Onboarding (regression for Adrian's reported dead-end bug) ===");
   const dom = freshDom();
@@ -2972,14 +2884,6 @@ async function testHighlightPulseColorIsYellow() {
   check("The nav-btn highlight makes the text bold for visibility",
     !!navBtnRuleMatch && navBtnRuleMatch[1].includes("font-weight:700"));
 
-  // Confirm all three highlight points actually use the shared .attn-highlight class,
-  // so a single color change affects all of them consistently
-  win.eval(`highlightConvLangToggle()`);
-  check("Conversation toggle highlight uses the shared attn-highlight class",
-    win.document.getElementById("btnES").closest(".lang-toggle").classList.contains("attn-highlight"));
-  win.eval(`highlightInvoiceLangToggle()`);
-  check("Invoice toggle highlight uses the shared attn-highlight class",
-    win.document.getElementById("invoiceLangToggle").classList.contains("attn-highlight"));
   win.eval(`highlightMyInfoNavLink()`);
   check("My Info nav link highlight uses the shared attn-highlight class",
     win.document.getElementById("navSettings").classList.contains("attn-highlight"));
@@ -3894,7 +3798,7 @@ async function testLanguageRememberedInMyInfo() {
   const { win, doc } = h;
   const ls = (k) => win.localStorage.getItem(k);
   const set = (id, v) => { doc.getElementById(id).value = v; };
-  check("Set-up user: no language switches at the top", !h.shown("headerLangToggles"));
+  check("There are no language switches at the top", !doc.querySelector(".header .lang-toggle, .header .lang-btn"));
   h.ev(`showSettings()`);
   check("My Info shows both current languages", h.shown("setTalkLang") && doc.getElementById("setTalkLang").value === "en" && doc.getElementById("setInvLang").value === "en");
   set("setTalkLang", "es"); set("setInvLang", "es");
@@ -3930,15 +3834,19 @@ async function testLanguageRememberedInMyInfo() {
   // First-time user
   const f = batchBDom("bplw", { contractor_info: "" });
   await wait(150);
-  check("First-time user still gets the switches at the top", f.shown("headerLangToggles") && f.ev("onboardingStage") === "lang");
-  f.ev(`setLang("es")`);
+  await f.press("nextBtn");
+  check("Next Step on the language screen says what to tap", f.chat().includes("Tap Español or English") && f.ev("onboardingStage") === "lang");
+  await f.tap("Español");
+  check("Tapping Español switches the app to Spanish and asks about invoices", f.ev("lang") === "es" && f.ev("onboardingStage") === "invoiceLang" && f.chat().includes("facturas"));
   const f2 = batchBDom("bplw", { contractor_info: "", app_lang: "es" });
   await wait(150);
   check("Reopening half-way through setup doesn't ask the first language again", f2.ev("onboardingStage") === "invoiceLang" && f2.ev("lang") === "es");
-  f.ev(`setInvoiceLang("en"); showSettings()`);
+  await f.tap("English");
+  check("Then invoices in English, app still in Spanish", f.ev("invoiceLang") === "en" && f.ev("lang") === "es" && f.ev("onboardingStage") === "done");
+  f.ev(`showSettings()`);
   f.doc.getElementById("setFirstName").value = "Juan";
   f.ev(`saveSettingsForm()`);
-  check("Finishing setup hides the switches and keeps the choices", !f.shown("headerLangToggles") && f.chat().includes("¡Hola Juan!") && f.win.localStorage.getItem("app_lang") === "es" && f.win.localStorage.getItem("invoice_lang") === "en");
+  check("Finishing setup keeps the choices", f.chat().includes("¡Hola Juan!") && f.win.localStorage.getItem("app_lang") === "es" && f.win.localStorage.getItem("invoice_lang") === "en");
 }
 
 async function testJuly2BatchColorAndLayoutFixes() {
@@ -4060,8 +3968,6 @@ async function testJuly2BatchColorAndLayoutFixes() {
     await testGeneratePdfOpensForViewingNotDownload();
     await testStaleFreeConversationCorrectionFlowRemoved();
     await testBillingSetupDropdownReorderedAndReworded();
-    await testToggleLabelFontSizeIncreased();
-    await testInvoiceLangToggleHighlightOnOnboarding();
     await testBackButtonFromSettingsDuringOnboarding();
     await testHighlightPulseColorIsYellow();
     await testNavLinkTextDoesNotWrap();

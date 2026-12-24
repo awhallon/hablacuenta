@@ -11,13 +11,15 @@ _Last updated: 2026-12-23 (Batch B on main, proposal written)_
   the changed date questions, a real Android phone, Andy's real saved invoices.
 - **Language fix (asked for by Andy 2026-12-23): DONE, not pushed yet.** Both language
   choices are remembered on the phone and are set in My Info / Mis Datos. The
-  switches at the top show only during first-time setup. The three bottom
+  ES/EN switches at the top are gone completely; first-time setup asks with two
+  plain buttons, Español and English. The three bottom
   buttons are now translated. Changing the conversation language during an
   invoice asks first, because it starts the chat over.
 - **After that:** stop. The Backlog stays unbuilt until Andy picks from it.
 - **Waiting on Andy:** see "Open questions" (first one is about Save Invoice).
 
-Test suite: 854 passed, 0 failed (was 841 after Batch B). run_tests.js needs jsdom and
+Test suite: 833 passed, 0 failed (Batch B had 841; the tests for the removed
+ES/EN switches, Suites 43 and 44, were deleted and others rewritten). run_tests.js needs jsdom and
 fake-indexeddb@5 installed outside the repo, with NODE_PATH pointing there.
 
 Batch B notes:
@@ -174,6 +176,8 @@ button (paused), sharing the invoice preview as a text.
   (given only the web address, never this repo). Reproduce each reported problem
   before changing anything.
 - **Found during Batch B, not fixed (not on the list yet):**
+  - The green Next Step button shows during first-time setup but does nothing
+    useful there; on the last setup screen the user must tap My Info instead.
   - Repetition: every receipt asks store, item, date, cost and photo separately,
     even for several items from the same store on the same day.
   - Duplicate invoice numbers: tap Share Invoice, cancel the share, then share
