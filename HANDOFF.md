@@ -9,10 +9,15 @@ _Last updated: 2026-12-23 (Batch B on main, proposal written)_
   Server-protection proposal written below, nothing built.
 - **Next:** Andy checks Batch B on the phone. Not yet tested: the live AI with
   the changed date questions, a real Android phone, Andy's real saved invoices.
+- **Language fix (asked for by Andy 2026-12-23): DONE, not pushed yet.** Both language
+  choices are remembered on the phone and are set in My Info / Mis Datos. The
+  switches at the top show only during first-time setup. The three bottom
+  buttons are now translated. Changing the conversation language during an
+  invoice asks first, because it starts the chat over.
 - **After that:** stop. The Backlog stays unbuilt until Andy picks from it.
 - **Waiting on Andy:** see "Open questions" (first one is about Save Invoice).
 
-Test suite: 841 passed, 0 failed (was 767). run_tests.js needs jsdom and
+Test suite: 854 passed, 0 failed (was 841 after Batch B). run_tests.js needs jsdom and
 fake-indexeddb@5 installed outside the repo, with NODE_PATH pointing there.
 
 Batch B notes:
@@ -169,9 +174,6 @@ button (paused), sharing the invoice preview as a text.
   (given only the web address, never this repo). Reproduce each reported problem
   before changing anything.
 - **Found during Batch B, not fixed (not on the list yet):**
-  - Repetition: neither language choice is saved. Every time the app is
-    reopened it is back to English, so a Spanish speaker taps ES each time (and
-    ES for "Invoice in" too). Found by reading the code.
   - Repetition: every receipt asks store, item, date, cost and photo separately,
     even for several items from the same store on the same day.
   - Duplicate invoice numbers: tap Share Invoice, cancel the share, then share
@@ -179,8 +181,6 @@ button (paused), sharing the invoice preview as a text.
     next invoice gets the same number. Reproduced.
   - Correcting an invoice after its PDF was made updates History only until the
     app is closed; then the old version comes back. Reproduced.
-  - The bottom buttons (Back, Save and Finish Later, Next Step) are always in
-    English, even in Spanish.
   - Headings on the PDF ("BILL TO", "NOTES"...) are always English, even with
     "Invoice in ES".
   - BPLW partners' names, emails, phones and property addresses are in

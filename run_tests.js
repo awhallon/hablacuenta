@@ -3887,6 +3887,60 @@ async function testBatchBMaterialsSaveAndHistory() {
   check("A photo is drawn once even when two renders overlap", doc.querySelectorAll("#jobPhotoGrid img").length === 1);
 }
 
+async function testLanguageRememberedInMyInfo() {
+  console.log("\n=== TEST SUITE 66: Languages are remembered and live in My Info ===");
+  const h = batchBDom("bplw");
+  await wait(150);
+  const { win, doc } = h;
+  const ls = (k) => win.localStorage.getItem(k);
+  const set = (id, v) => { doc.getElementById(id).value = v; };
+  check("Set-up user: no language switches at the top", !h.shown("headerLangToggles"));
+  h.ev(`showSettings()`);
+  check("My Info shows both current languages", h.shown("setTalkLang") && doc.getElementById("setTalkLang").value === "en" && doc.getElementById("setInvLang").value === "en");
+  set("setTalkLang", "es"); set("setInvLang", "es");
+  h.ev(`saveSettingsForm()`);
+  check("Saving My Info switches and stores both languages", h.ev("lang") === "es" && h.ev("invoiceLang") === "es" && ls("app_lang") === "es" && ls("invoice_lang") === "es");
+  check("My Info stays open, now in Spanish", h.shown("settingsPanel") && doc.getElementById("btnSaveSettings").textContent === "Guardar" && doc.getElementById("settingsBackBtn").textContent.includes("Listo") && doc.getElementById("settingsSavedMsg").textContent.includes("Guardado") && doc.getElementById("navSettings").classList.contains("active-panel"));
+  h.ev(`hideSettings()`);
+  check("The chat greets in Spanish", h.chat().includes("¡Hola Alfonso!"));
+
+  // Close and reopen the app
+  const r = batchBDom("bplw", { app_lang: "es", invoice_lang: "es" });
+  await wait(150);
+  check("Reopened app is still in Spanish", r.chat().includes("¡Hola Alfonso!") && r.ev("invoiceLang") === "es" && !!r.chip("Solo Trabajo") && r.doc.getElementById("userInput").placeholder === "Escribe aquí...");
+  check("Bottom buttons are in Spanish", r.doc.getElementById("backBtn").textContent.includes("Atrás") && r.doc.getElementById("midSaveBtn").textContent.includes("Guardar y Terminar Después") && r.doc.getElementById("nextBtn").textContent.includes("Siguiente Paso"));
+
+  // An invoice in progress is never erased without asking
+  r.replies.push("¿BPLW Management o un cliente diferente?");
+  await r.tap("Solo Trabajo");
+  let asked = 0, answer = false;
+  r.win.confirm = () => { asked++; return answer; };
+  r.ev(`showSettings()`);
+  r.doc.getElementById("setTalkLang").value = "en"; r.doc.getElementById("setPhone").value = "3105551212";
+  r.ev(`saveSettingsForm()`);
+  check("Cancel keeps the language and the invoice, other changes are saved", asked === 1 && r.ev("lang") === "es" && r.ev("messages.length") === 2 && r.doc.getElementById("setTalkLang").value === "es" && r.ev("contractorInfo.phone") === "310-555-1212");
+  r.doc.getElementById("setInvLang").value = "en";
+  r.ev(`saveSettingsForm()`);
+  check("Changing only the invoice language never asks or disturbs the invoice", asked === 1 && r.ev("invoiceLang") === "en" && r.ev("messages.length") === 2);
+  answer = true;
+  r.doc.getElementById("setTalkLang").value = "en";
+  r.ev(`saveSettingsForm()`);
+  check("OK switches the language and starts over", asked === 2 && r.ev("lang") === "en" && r.ev("messages.length") === 0 && r.win.localStorage.getItem("app_lang") === "en");
+
+  // First-time user
+  const f = batchBDom("bplw", { contractor_info: "" });
+  await wait(150);
+  check("First-time user still gets the switches at the top", f.shown("headerLangToggles") && f.ev("onboardingStage") === "lang");
+  f.ev(`setLang("es")`);
+  const f2 = batchBDom("bplw", { contractor_info: "", app_lang: "es" });
+  await wait(150);
+  check("Reopening half-way through setup doesn't ask the first language again", f2.ev("onboardingStage") === "invoiceLang" && f2.ev("lang") === "es");
+  f.ev(`setInvoiceLang("en"); showSettings()`);
+  f.doc.getElementById("setFirstName").value = "Juan";
+  f.ev(`saveSettingsForm()`);
+  check("Finishing setup hides the switches and keeps the choices", !f.shown("headerLangToggles") && f.chat().includes("¡Hola Juan!") && f.win.localStorage.getItem("app_lang") === "es" && f.win.localStorage.getItem("invoice_lang") === "en");
+}
+
 async function testJuly2BatchColorAndLayoutFixes() {
   console.log("\n=== TEST SUITE 61: July 2 Batch — Color/Layout Fixes (items 1, 5, 6, 7, 8, 9) ===");
   const dom = freshDom();
@@ -4029,6 +4083,7 @@ async function testJuly2BatchColorAndLayoutFixes() {
     await testBatchBBackToAddress();
     await testBatchBStepsAndDraft();
     await testBatchBMaterialsSaveAndHistory();
+    await testLanguageRememberedInMyInfo();
   } catch (e) {
     console.log("FATAL TEST ERROR:", e.message);
     console.log(e.stack);
