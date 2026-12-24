@@ -212,7 +212,7 @@ input[type=file]{display:none;}
       <h3 id="settingsTitle" style="color:#1D4ED8;">My Business Information</h3>
       <p id="settingsDesc" style="font-size:12px;color:#888;margin-bottom:12px;">This appears as the "From" on every invoice you create on this device.</p>
       <label id="lblTalkLang" for="setTalkLang" style="font-size:12px;color:#555;display:block;margin-bottom:4px;">Talk to me in / Háblame en</label>
-      <select id="setTalkLang" style="width:100%;padding:10px;border-radius:8px;border:1px solid #E5E7EB;font-size:14px;margin-bottom:12px;">
+      <select id="setTalkLang" onchange="previewSettingsLanguage()" style="width:100%;padding:10px;border-radius:8px;border:1px solid #E5E7EB;font-size:14px;margin-bottom:12px;">
         <option value="es">Español</option>
         <option value="en">English</option>
       </select>
@@ -1040,6 +1040,7 @@ function setActiveNavButton(navBtnId){
   });
 }
 function hideAllPanels(){
+  applyStaticTranslations(); // undoes an unsaved language preview
   closeHistoryView();
   ALL_PANEL_IDS.forEach(id=>{
     const el=document.getElementById(id);
@@ -1081,6 +1082,21 @@ function hideHistory(){
   document.getElementById("mainPanel").style.display="block";
   setActiveNavButton(null);
 }
+function showSettingsDiscardButton(){
+  const backBtn=document.getElementById("settingsBackBtn");
+  backBtn.textContent=t("← Atrás, No Guardar","← Back, Do Not Save");
+  backBtn.classList.remove("action-btn-affirm");
+  backBtn.classList.add("action-btn-danger");
+}
+// Shows the page in the language just picked, before it is saved. Leaving without saving undoes it.
+function previewSettingsLanguage(){
+  const saved=lang;
+  lang=document.getElementById("setTalkLang").value;
+  applyStaticTranslations();
+  showSettingsDiscardButton();
+  document.getElementById("settingsSavedMsg").style.display="none";
+  lang=saved;
+}
 function showSettings(){
   hideAllPanels();
   unhighlightMyInfoNavLink();
@@ -1100,12 +1116,10 @@ function showSettings(){
   document.getElementById("setTalkLang").value=lang;
   document.getElementById("setInvLang").value=invoiceLang;
   document.getElementById("settingsSavedMsg").style.display="none";
-  const backBtn=document.getElementById("settingsBackBtn");
-  backBtn.textContent=t("← Atrás, No Guardar","← Back, Do Not Save");
-  backBtn.classList.remove("action-btn-affirm");
-  backBtn.classList.add("action-btn-danger");
+  showSettingsDiscardButton();
 }
 function hideSettings(){
+  applyStaticTranslations(); // undoes an unsaved language preview
   document.getElementById("settingsPanel").style.display="none";
   document.getElementById("mainPanel").style.display="block";
   setActiveNavButton(null);
@@ -1150,7 +1164,10 @@ function saveSettingsForm(){
       setLang(newLang);
       if(!wasFirstTime) setActiveNavButton("navSettings"); // still on this screen
     }
-    else document.getElementById("setTalkLang").value=lang;
+    else{
+      document.getElementById("setTalkLang").value=lang;
+      applyStaticTranslations();
+    }
   }
   else saveLang("app_lang",lang);
   if(wasFirstTime){

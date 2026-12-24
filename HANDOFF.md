@@ -15,10 +15,13 @@ _Last updated: 2026-12-23 (Batch B on main, proposal written)_
   plain buttons, Español and English. The three bottom
   buttons are now translated. Changing the conversation language during an
   invoice asks first, because it starts the chat over.
+- **My Info language bug (found by Andy on his phone): FIXED, not pushed yet.** The
+  page stayed in English until Save was tapped. Now it switches as soon as a
+  language is picked; leaving without saving puts it back.
 - **After that:** stop. The Backlog stays unbuilt until Andy picks from it.
 - **Waiting on Andy:** see "Open questions" (first one is about Save Invoice).
 
-Test suite: 833 passed, 0 failed (Batch B had 841; the tests for the removed
+Test suite: 839 passed, 0 failed (Batch B had 841; the tests for the removed
 ES/EN switches, Suites 43 and 44, were deleted and others rewritten). run_tests.js needs jsdom and
 fake-indexeddb@5 installed outside the repo, with NODE_PATH pointing there.
 

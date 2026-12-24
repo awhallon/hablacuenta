@@ -3801,6 +3801,18 @@ async function testLanguageRememberedInMyInfo() {
   check("There are no language switches at the top", !doc.querySelector(".header .lang-toggle, .header .lang-btn"));
   h.ev(`showSettings()`);
   check("My Info shows both current languages", h.shown("setTalkLang") && doc.getElementById("setTalkLang").value === "en" && doc.getElementById("setInvLang").value === "en");
+  // Picking a language changes the page at once, but only Save keeps it
+  const pick = (g, v) => { const e = g.doc.getElementById("setTalkLang"); e.value = v; e.dispatchEvent(new g.win.Event("change")); };
+  const label = (id) => doc.getElementById(id).textContent;
+  pick(h, "es");
+  check("Picking Español translates My Info right away", label("lblAddress") === "Dirección" && label("lblPhone") === "Teléfono" && label("btnSaveSettings") === "Guardar" && label("settingsBackBtn").includes("No Guardar"));
+  check("...but nothing is saved yet", h.ev("lang") === "en" && ls("app_lang") === null);
+  h.ev(`hideSettings()`);
+  check("Leaving without saving puts everything back in English", label("navSettings") === "My Info" && label("nextBtn").includes("Next Step"));
+  h.ev(`showSettings()`); pick(h, "es"); h.ev(`showHistory()`);
+  check("Leaving through another tab does too", label("historyTitle") === "Invoice History");
+  h.ev(`showSettings()`);
+  check("Reopening My Info shows the saved language", label("lblAddress") === "Address" && doc.getElementById("setTalkLang").value === "en");
   set("setTalkLang", "es"); set("setInvLang", "es");
   h.ev(`saveSettingsForm()`);
   check("Saving My Info switches and stores both languages", h.ev("lang") === "es" && h.ev("invoiceLang") === "es" && ls("app_lang") === "es" && ls("invoice_lang") === "es");
@@ -3820,9 +3832,10 @@ async function testLanguageRememberedInMyInfo() {
   let asked = 0, answer = false;
   r.win.confirm = () => { asked++; return answer; };
   r.ev(`showSettings()`);
-  r.doc.getElementById("setTalkLang").value = "en"; r.doc.getElementById("setPhone").value = "3105551212";
+  pick(r, "en"); r.doc.getElementById("setPhone").value = "3105551212";
   r.ev(`saveSettingsForm()`);
   check("Cancel keeps the language and the invoice, other changes are saved", asked === 1 && r.ev("lang") === "es" && r.ev("messages.length") === 2 && r.doc.getElementById("setTalkLang").value === "es" && r.ev("contractorInfo.phone") === "310-555-1212");
+  check("Cancel puts the page back in Spanish", r.doc.getElementById("lblAddress").textContent === "Dirección");
   r.doc.getElementById("setInvLang").value = "en";
   r.ev(`saveSettingsForm()`);
   check("Changing only the invoice language never asks or disturbs the invoice", asked === 1 && r.ev("invoiceLang") === "en" && r.ev("messages.length") === 2);
