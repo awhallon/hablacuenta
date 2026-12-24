@@ -9,7 +9,7 @@ _Last updated: 2026-12-23 (Batch B on main, proposal written)_
   Server-protection proposal written below, nothing built.
 - **Next:** Andy checks Batch B on the phone. Not yet tested: the live AI with
   the changed date questions, a real Android phone, Andy's real saved invoices.
-- **Language fix (asked for by Andy 2026-12-23): DONE, not pushed yet.** Both language
+- **Language fix (asked for by Andy 2026-12-23): DONE, pushed to main with his approval.** Both language
   choices are remembered on the phone and are set in My Info / Mis Datos. The
   ES/EN switches at the top are gone completely; first-time setup asks with two
   plain buttons, Español and English. The three bottom
