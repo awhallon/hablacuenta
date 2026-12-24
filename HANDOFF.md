@@ -64,6 +64,14 @@ Test suite: 724 passed, 0 failed.
   stages, and Next Step shows a helpful "Tap ES or EN above to continue"
   message instead of silently no-op'ing.
 
+## Product goal (Andy, 2026-12-23)
+
+- Aim: someone who barely uses a phone for more than calls (Andy's gardener)
+  can make an invoice without difficulty.
+- Minimize repetition: never ask again for something the app already knows or
+  that has the same answer every time.
+- Judge every new screen and question against these two.
+
 ## Work queue (saved 2026-12-23 from Andy's brief — source of truth)
 
 Repos: awhallon/hablacuenta (index.html = whole app, run_tests.js, HANDOFF.md)
@@ -157,7 +165,15 @@ button (paused), sharing the invoice preview as a text.
 ## Open questions / not yet decided
 
 - **Save Invoice (B8):** it saves to Uncompleted. Should it go to History instead?
+- **Outside testing:** Andy plans to have a different AI test the live site
+  (given only the web address, never this repo). Reproduce each reported problem
+  before changing anything.
 - **Found during Batch B, not fixed (not on the list yet):**
+  - Repetition: neither language choice is saved. Every time the app is
+    reopened it is back to English, so a Spanish speaker taps ES each time (and
+    ES for "Invoice in" too). Found by reading the code.
+  - Repetition: every receipt asks store, item, date, cost and photo separately,
+    even for several items from the same store on the same day.
   - Duplicate invoice numbers: tap Share Invoice, cancel the share, then share
     again. That invoice keeps its number, but the counter never moves, so the
     next invoice gets the same number. Reproduced.
