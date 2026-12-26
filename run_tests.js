@@ -3446,11 +3446,12 @@ async function testInvoiceNumbersCanBeCorrected() {
   h.ev(`resetChat(); showSettings()`);
   check("My Info shows both next numbers", h.doc.getElementById("setNextLaborNum").value === "10031" && h.doc.getElementById("setNextMatNum").value === "20001");
   set("setNextLaborNum", "10023"); h.ev(`saveSettingsForm()`);
-  check("My Info refuses a number already used", alerts.length === 3 && ls("laborNum") === "10031");
-  set("setNextLaborNum", ""); h.ev(`saveSettingsForm()`);
-  check("My Info refuses an empty number", alerts.length === 4 && ls("laborNum") === "10031");
+  const next = h.ev(`nextInvoiceNumber("labor")`);
+  check("A number already used doesn't block saving; My Info says which comes next", alerts.length === 2 && next !== 10023 && h.chat().includes(`Your next invoice with labor will be #${next} (#10023 is already used).`));
+  h.ev(`showSettings()`); set("setNextLaborNum", ""); h.ev(`saveSettingsForm()`);
+  check("My Info refuses an empty number", alerts.length === 3 && h.shown("settingsPanel") && ls("laborNum") === "10023");
   set("setNextLaborNum", "10022"); set("setNextMatNum", "20,015"); h.ev(`saveSettingsForm()`);
-  check("My Info saves both next numbers", ls("laborNum") === "10022" && ls("matNum") === "20015" && alerts.length === 4);
+  check("My Info saves both next numbers", ls("laborNum") === "10022" && ls("matNum") === "20015" && alerts.length === 3 && h.chat().includes("with labor will be #10022.") && h.chat().includes("materials-only invoice will be #20015."));
   make({ job_address: "1 A St" }); await h.ev(`generatePDF("labor", null)`);
   check("The next invoice uses the number from My Info", hist()[0].invNum === 10022);
   make({ job_address: "2 B St" }); await h.ev(`generatePDF("labor", null)`);
@@ -3840,6 +3841,35 @@ async function testNewInvoiceAfterFinishing() {
   check("Not added when viewing an invoice from History", !h.button("New Invoice"));
 }
 
+async function testLeavingMyInfo() {
+  console.log("\n=== TEST SUITE 78: Leaving My Info ===");
+  const h = batchBDom("bplw");
+  await wait(120);
+  let asked = 0, answer = true; const alerts = [];
+  h.win.confirm = () => { asked++; return answer; }; h.win.alert = (m) => alerts.push(m);
+  const set = (id, v) => { h.doc.getElementById(id).value = v; };
+  const num = () => h.win.localStorage.getItem("laborNum");
+  await h.press("navSettings"); await h.press("navHistory");
+  check("Nothing changed: another tab opens without a question", asked === 0 && h.shown("historyPanel"));
+  await h.press("navSettings"); set("setNextLaborNum", "10023"); await h.press("navHistory");
+  check("Changed, OK: saved, then the tab opens", asked === 1 && num() === "10023" && h.shown("historyPanel") && !h.shown("settingsPanel") && !h.shown("mainPanel"));
+  answer = false;
+  await h.press("navSettings"); set("setNextLaborNum", "10050"); await h.press("navClients");
+  check("Changed, Cancel: not saved, the tab opens", asked === 2 && num() === "10023" && h.shown("managerPanel"));
+  answer = true;
+  await h.press("navSettings"); set("setFirstName", ""); await h.press("navUncompleted");
+  check("Changed but can't be saved: says why and stays", alerts.length === 1 && h.shown("settingsPanel") && !h.shown("incompletePanel"));
+  await h.press("navSettings");
+  check("Tapping My Info again doesn't wipe what was typed", h.doc.getElementById("setFirstName").value === "");
+  await h.press("settingsBackBtn");
+  check("Back, Do Not Save never asks", asked === 3 && h.shown("mainPanel") && h.ev("contractorInfo.firstName") === "Alfonso");
+  await h.press("navSettings"); await h.press("btnSaveSettings"); await h.press("navSettings"); await h.press("btnSaveSettings");
+  check("Saving goes back to the invoice choices, with one message", h.shown("mainPanel") && !!h.chip("Labor Only") && h.chat().split("Your info is saved").length === 2 && !h.chat().includes("will be #"));
+  h.ev(`invoiceType = "labor"; invoiceData = ${JSON.stringify(batchBInvoice())}; setInvoiceDates(invoiceData); showInvoicePreview(invoiceData);`);
+  await h.press("navSettings"); set("setNextLaborNum", "10060"); await h.press("btnSaveSettings");
+  check("With an invoice open, it comes back with the new number", h.preview().includes("#10060") && h.chat().includes("with labor will be #10060. You can keep going where you were."));
+}
+
 async function testBatchBBackToAddress() {
   console.log("\n=== TEST SUITE 63: Batch B1 — Back shows the address chips again ===");
   const h = batchBDom("bplw");
@@ -4112,15 +4142,15 @@ async function testLanguageRememberedInMyInfo() {
   check("...but nothing is saved yet", h.ev("lang") === "en" && ls("app_lang") === null);
   h.ev(`hideSettings()`);
   check("Leaving without saving puts everything back in English", label("navSettings") === "My Info" && label("nextBtn").includes("Next Step"));
-  h.ev(`showSettings()`); pick(h, "es"); h.ev(`showHistory()`);
+  h.win.confirm = () => false;
+  h.ev(`showSettings()`); pick(h, "es"); await h.press("navHistory");
   check("Leaving through another tab does too", label("historyTitle") === "Invoice History");
   h.ev(`showSettings()`);
   check("Reopening My Info shows the saved language", label("lblAddress") === "Address" && doc.getElementById("setTalkLang").value === "en");
   set("setTalkLang", "es"); set("setInvLang", "es");
   h.ev(`saveSettingsForm()`);
   check("Saving My Info switches and stores both languages", h.ev("lang") === "es" && h.ev("invoiceLang") === "es" && ls("app_lang") === "es" && ls("invoice_lang") === "es");
-  check("My Info stays open, now in Spanish", h.shown("settingsPanel") && doc.getElementById("btnSaveSettings").textContent === "Guardar" && doc.getElementById("settingsBackBtn").textContent.includes("Listo") && doc.getElementById("settingsSavedMsg").textContent.includes("Guardado") && doc.getElementById("navSettings").classList.contains("active-panel"));
-  h.ev(`hideSettings()`);
+  check("Saving goes to the main screen, now in Spanish", !h.shown("settingsPanel") && h.shown("mainPanel") && label("btnSaveSettings") === "Guardar" && h.chat().includes("Tus datos están guardados") && !doc.getElementById("navSettings").classList.contains("active-panel"));
   check("The chat greets in Spanish", h.chat().includes("¡Hola Alfonso!"));
 
   // Close and reopen the app
@@ -4139,11 +4169,12 @@ async function testLanguageRememberedInMyInfo() {
   r.ev(`saveSettingsForm()`);
   check("Cancel keeps the language and the invoice, other changes are saved", asked === 1 && r.ev("lang") === "es" && r.ev("messages.length") === 2 && r.doc.getElementById("setTalkLang").value === "es" && r.ev("contractorInfo.phone") === "310-555-1212");
   check("Cancel puts the page back in Spanish", r.doc.getElementById("lblAddress").textContent === "Dirección");
-  r.doc.getElementById("setInvLang").value = "en";
+  r.ev(`showSettings()`); r.doc.getElementById("setInvLang").value = "en";
   r.ev(`saveSettingsForm()`);
   check("Changing only the invoice language never asks or disturbs the invoice", asked === 1 && r.ev("invoiceLang") === "en" && r.ev("messages.length") === 2);
+  check("The invoice in progress is still there", r.shown("mainPanel") && r.chat().includes("Puedes seguir donde estabas") && !!r.chip("BPLW Management"));
   answer = true;
-  r.doc.getElementById("setTalkLang").value = "en";
+  r.ev(`showSettings()`); r.doc.getElementById("setTalkLang").value = "en";
   r.ev(`saveSettingsForm()`);
   check("OK switches the language and starts over", asked === 2 && r.ev("lang") === "en" && r.ev("messages.length") === 0 && r.win.localStorage.getItem("app_lang") === "en");
 
@@ -4231,9 +4262,7 @@ async function testJuly2BatchColorAndLayoutFixes() {
   check("Bug fix: button starts as red 'discard' before any save", win.document.getElementById("settingsBackBtn").classList.contains("action-btn-danger"));
   check("Bug fix: button text starts as 'Back, Do Not Save'", win.document.getElementById("settingsBackBtn").textContent.includes("Back, Do Not Save"));
   win.eval(`document.getElementById("setFirstName").value = "Andrew"; saveSettingsForm();`);
-  check("Bug fix: after saving (returning user), the button relabels to 'Done'", win.document.getElementById("settingsBackBtn").textContent.includes("Done"));
-  check("Bug fix: after saving, the button turns green (affirmative), not red", win.document.getElementById("settingsBackBtn").classList.contains("action-btn-affirm"));
-  check("Bug fix: the button no longer looks like a discard action", !win.document.getElementById("settingsBackBtn").classList.contains("action-btn-danger"));
+  check("After saving (returning user), My Info closes and the app says what to do next", win.document.getElementById("settingsPanel").style.display === "none" && win.document.getElementById("mainPanel").style.display === "block" && win.document.getElementById("chatBox").textContent.includes("Your info is saved. Choose an invoice type below to start."));
   win.eval(`showSettings()`);
   check("Bug fix: reopening the panel resets the button back to red 'discard' state", win.document.getElementById("settingsBackBtn").classList.contains("action-btn-danger"));
 }
@@ -4314,6 +4343,7 @@ async function testJuly2BatchColorAndLayoutFixes() {
     await testCorrectingTheCustomer();
     await testFixSomethingFromTheSummary();
     await testNewInvoiceAfterFinishing();
+    await testLeavingMyInfo();
   } catch (e) {
     console.log("FATAL TEST ERROR:", e.message);
     console.log(e.stack);

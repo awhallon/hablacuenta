@@ -254,7 +254,7 @@ input[type=file]{display:none;}
         <option id="optBplw" value="bplw">My Own Clients and BPLW Management (Andrew Whallon &amp; Richard Baisz)</option>
       </select>
       <label id="lblNextNumbers" style="font-size:12px;color:#555;display:block;margin-bottom:4px;">Next invoice number</label>
-      <div id="nextNumbersHint" style="font-size:11px;color:#888;margin-bottom:6px;">Only change this if you switched phones.</div>
+      <div id="nextNumbersHint" style="font-size:11px;color:#888;margin-bottom:6px;">Only change this if you switched phones. Invoices you already made keep their number.</div>
       <div style="display:flex;gap:8px;margin-bottom:16px;">
         <div style="flex:1;">
           <label id="lblNextLaborNum" for="setNextLaborNum" style="font-size:11px;color:#888;display:block;margin-bottom:3px;">With labor</label>
@@ -265,7 +265,6 @@ input[type=file]{display:none;}
           <input id="setNextMatNum" type="text" inputmode="numeric" style="width:100%;padding:10px;border-radius:8px;border:1px solid #E5E7EB;font-size:14px;">
         </div>
       </div>
-      <div id="settingsSavedMsg" style="display:none;color:#16A34A;font-size:13px;margin-top:10px;text-align:center;">✓ Saved</div>
     </div>
     <div class="action-row">
       <button class="action-btn-danger" id="settingsBackBtn" onclick="hideSettings()">← Back, Do Not Save</button>
@@ -1118,14 +1117,13 @@ function applyStaticTranslations(){
   set("lblZip","Código Postal","Zip Code");
   set("lblPhone","Teléfono","Phone");
   set("lblNextNumbers","Número de la próxima factura","Next invoice number");
-  set("nextNumbersHint","Cámbialo solo si cambiaste de teléfono.","Only change this if you switched phones.");
+  set("nextNumbersHint","Cámbialo solo si cambiaste de teléfono. Las facturas que ya hiciste conservan su número.","Only change this if you switched phones. Invoices you already made keep their number.");
   set("lblNextLaborNum","Con trabajo","With labor");
   set("lblNextMatNum","Solo materiales","Materials only");
   set("lblBillingSetup","Configuración de Facturación","Billing Setup");
   set("optGeneric","Solo Mis Propios Clientes","My Own Clients Only");
   set("optBplw","Mis Propios Clientes y BPLW Management (Andrew Whallon y Richard Baisz)","My Own Clients and BPLW Management (Andrew Whallon & Richard Baisz)");
   set("btnSaveSettings","Guardar","Save");
-  set("settingsSavedMsg","✓ Guardado","✓ Saved");
   set("backBtn","← Atrás, Paso Anterior","← Back, Previous Step");
   set("midSaveBtn","💾 Guardar y Terminar Después","💾 Save and Finish Later");
   set("nextBtn","Siguiente Paso →","Next Step →");
@@ -1225,19 +1223,10 @@ function hideHistory(){
   document.getElementById("mainPanel").style.display="block";
   setActiveNavButton(null);
 }
-function showSettingsDiscardButton(){
-  const backBtn=document.getElementById("settingsBackBtn");
-  backBtn.textContent=t("← Atrás, No Guardar","← Back, Do Not Save");
-  backBtn.classList.remove("action-btn-affirm");
-  backBtn.classList.add("action-btn-danger");
-}
-// Shows the page in the language just picked, before it is saved. Leaving without saving undoes it.
 function previewSettingsLanguage(){
   const saved=lang;
   lang=document.getElementById("setTalkLang").value;
   applyStaticTranslations();
-  showSettingsDiscardButton();
-  document.getElementById("settingsSavedMsg").style.display="none";
   lang=saved;
 }
 function showSettings(){
@@ -1259,9 +1248,22 @@ function showSettings(){
   document.getElementById("setInvLang").value=invoiceLang;
   document.getElementById("setNextLaborNum").value=nextInvoiceNumber("labor");
   document.getElementById("setNextMatNum").value=nextInvoiceNumber("materials");
-  document.getElementById("settingsSavedMsg").style.display="none";
-  showSettingsDiscardButton();
+  settingsAsOpened=settingsFormValues();
 }
+let settingsAsOpened="";
+function settingsFormValues(){
+  return JSON.stringify([...document.querySelectorAll("#settingsPanel input,#settingsPanel select")].map(e=>e.value));
+}
+// Tapping another tab with unsaved changes in My Info used to drop them without a word.
+function guardUnsavedSettings(e){
+  if(!e.target.closest(".nav-btn")||document.getElementById("settingsPanel").style.display!=="block"||settingsFormValues()===settingsAsOpened) return;
+  const stay=e.target.closest("#navSettings");
+  if(stay||(confirm(t(
+    "¿Guardar los cambios que hiciste en Mis Datos? Toca Cancelar para salir sin guardarlos.",
+    "Save the changes you made in My Info? Tap Cancel to leave without saving them."
+  ))&&!saveSettingsForm())) e.stopPropagation(); // something needs fixing first, so stay on this page
+}
+document.querySelector(".nav-links").addEventListener("click",guardUnsavedSettings,true);
 function hideSettings(){
   applyStaticTranslations(); // undoes an unsaved language preview
   document.getElementById("settingsPanel").style.display="none";
@@ -1281,11 +1283,12 @@ function saveSettingsForm(){
   const address=buildAddressFromParts(street,unit,city,state,zip);
   const phone=formatPhone(document.getElementById("setPhone").value.trim());
   const mode=document.getElementById("setMode").value;
-  if(!firstName){alert(t("Se requiere el nombre.","First name is required."));return;}
+  if(!firstName){alert(t("Se requiere el nombre.","First name is required."));return false;}
   const newLaborNum=parseInvoiceNumber(document.getElementById("setNextLaborNum").value);
   const newMatNum=parseInvoiceNumber(document.getElementById("setNextMatNum").value);
-  if(newLaborNum===null||newMatNum===null){alertBadInvoiceNumber();return;}
-  for(const n of [newLaborNum,newMatNum]) if(invoiceNumberOwner(n)){alertInvoiceNumberUsed(n);return;}
+  if(newLaborNum===null||newMatNum===null){alertBadInvoiceNumber();return false;}
+  // A number that is already on an invoice is fine: counting goes on from the first free one.
+  const before=[nextInvoiceNumber("labor"),nextInvoiceNumber("materials")];
   if(newLaborNum!==laborNum||newMatNum!==matNum){
     laborNum=newLaborNum;matNum=newMatNum;
     saveLaborNum();saveMatNum();
@@ -1318,16 +1321,23 @@ function saveSettingsForm(){
     }
   }
   else saveLang("app_lang",lang);
-  if(wasFirstTime){
-    hideSettings();
-    resetChat();
-    return;
-  }
-  document.getElementById("settingsSavedMsg").style.display="block";
-  const backBtn=document.getElementById("settingsBackBtn");
-  backBtn.textContent=t("✓ Listo","✓ Done");
-  backBtn.classList.remove("action-btn-danger");
-  backBtn.classList.add("action-btn-affirm");
+  hideSettings(); // back to the main screen, so it's clear what comes next
+  if(wasFirstTime){resetChat();return true;}
+  const idle=!messages.length&&!draftStep&&!guidedAddrState&&!newClientState&&!addedFromManager&&!awaitingPostSaveChoice;
+  if(idle) resetChat();
+  const numbers=[["labor",newLaborNum,t("La próxima factura con trabajo será la","Your next invoice with labor will be")],
+    ["materials",newMatNum,t("La próxima de solo materiales será la","Your next materials-only invoice will be")]]
+    .filter(([type,typed],i)=>nextInvoiceNumber(type)!==before[i]||typed!==nextInvoiceNumber(type))
+    .map(([type,typed,text])=>{
+      const n=nextInvoiceNumber(type);
+      return ` ${text} #${n}${typed!==n?t(` (la #${typed} ya se usó)`,` (#${typed} is already used)`):""}.`;
+    }).join("");
+  addAIMsg(t("✓ Tus datos están guardados.","✓ Your info is saved.")+numbers+(idle
+    ?t(" Elige abajo un tipo de factura para empezar."," Choose an invoice type below to start.")
+    :t(" Puedes seguir donde estabas."," You can keep going where you were.")));
+  const panel=document.getElementById("mainPanel");
+  if(idle&&panel.scrollIntoView) panel.scrollIntoView({block:"start"});
+  return true;
 }
 // "123 Main St Apt #4, Long Beach CA 90810" -> "123 Main St, Apt #4" (street plus unit, no city/state/zip)
 function historyStreetWithUnit(addr){

@@ -21,7 +21,7 @@ _Last updated: 2026-12-23 (Batch B on main, proposal written)_
 - **After that:** stop. The Backlog stays unbuilt until Andy picks from it.
 - **Waiting on Andy:** see "Open questions" (first one is about Save Invoice).
 
-Test suite: 957 passed, 0 failed (Batch B had 841; the tests for the removed
+Test suite: 964 passed, 0 failed (Batch B had 841; the tests for the removed
 ES/EN switches, Suites 43 and 44, were deleted and others rewritten). run_tests.js needs jsdom and
 fake-indexeddb@5 installed outside the repo, with NODE_PATH pointing there.
 
@@ -224,6 +224,11 @@ So email and phone are no longer asked in the interview.
   each showing its current value, then continues to notes. A typed answer that isn't a clear
   yes opens them too. Back disappears after a correction, so the correction can't be lost.
   Also fixed: the date and amount boxes ran off the screen when correcting receipts on a phone.
+- Leaving My Info (Andy's photo, 2026-12-26: "not clear where you can go"): BUILT and
+  tested, NOT pushed. Save now closes My Info, returns to the main screen and says what is
+  next, including a changed next invoice number. The "Done" button is gone. Tapping another
+  tab with unsaved changes asks to save them. A next number already used no longer blocks
+  saving: the app uses the first free one after it and says so.
 - "+ New Invoice" after finishing (Andy's photo, 2026-12-26: "no way forward"): DONE,
   pushed to main. Shown only once the invoice is in History or saved, so it can't throw
   away unsaved work. This partly reverses Batch B's "Delete Start New Invoice".
