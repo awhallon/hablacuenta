@@ -21,7 +21,7 @@ _Last updated: 2026-12-23 (Batch B on main, proposal written)_
 - **After that:** stop. The Backlog stays unbuilt until Andy picks from it.
 - **Waiting on Andy:** see "Open questions" (first one is about Save Invoice).
 
-Test suite: 839 passed, 0 failed (Batch B had 841; the tests for the removed
+Test suite: 864 passed, 0 failed (Batch B had 841; the tests for the removed
 ES/EN switches, Suites 43 and 44, were deleted and others rewritten). run_tests.js needs jsdom and
 fake-indexeddb@5 installed outside the repo, with NODE_PATH pointing there.
 
@@ -143,19 +143,19 @@ fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home sc
      free per month, each. Wait for a few letters and a pause before
      asking Google, and use session tokens, so one address uses few lookups.
 
-4. **Invoice numbers restart on a new phone.** NOT BUILT. Reported by Andy
-   2026-12-26: after switching phones an invoice came out as #10001; the last
-   real one was #10022, so the next should be #10023.
-   Cause: both counters (labor/combined from 10001, materials-only from 20001)
-   exist only on the phone, and no screen can change them.
-   - Add "next invoice number" for both series to My Info.
-   - Let the number be corrected on an invoice already made, without leaving a
-     second copy in History under the old number. Refuse a number already used.
-   - Fix with it: the duplicate number after a canceled share, and corrections
-     that vanish from History (see "Found during Batch B").
-   - Two phones billing as the same business each count on their own, so they
-     can still give out the same number.
-   - Clients, job addresses, History and drafts also stay on the old phone.
+4. **Invoice numbers restart on a new phone.** BUILT 2026-12-26, not pushed.
+   Andy switched phones and got #10001; the last real one was #10022.
+   - History > open an invoice > "Change Invoice Number". Also "Something needs
+     correcting" > "Invoice Number" on a draft. Every copy of the invoice changes,
+     and the counter moves on by itself (10023 -> next is 10024).
+   - My Info has the next number for both series (with labor / materials only).
+   - A number already used on the phone is refused, and counting skips it.
+   - Also fixed: duplicate number after a canceled share, and corrections that
+     vanished from History. A canceled share that is then abandoned now leaves
+     a gap in the numbers instead of a duplicate.
+   - Two phones counting separately is NOT a concern (Andy, 2026-12-26: Alfonso
+     isn't making his own invoices yet).
+   - Not solved: clients, job addresses, History and drafts stay on the old phone.
      Moving them (backup/restore) is a separate idea, not decided.
 
 ### PROPOSE ONLY (do not build) — PROPOSAL WRITTEN 2026-12-23, waiting on Andy
@@ -224,11 +224,6 @@ button (paused), sharing the invoice preview as a text.
     useful there; on the last setup screen the user must tap My Info instead.
   - Repetition: every receipt asks store, item, date, cost and photo separately,
     even for several items from the same store on the same day.
-  - Duplicate invoice numbers: tap Share Invoice, cancel the share, then share
-    again. That invoice keeps its number, but the counter never moves, so the
-    next invoice gets the same number. Reproduced.
-  - Correcting an invoice after its PDF was made updates History only until the
-    app is closed; then the old version comes back. Reproduced.
   - Headings on the PDF ("BILL TO", "NOTES"...) are always English, even with
     "Invoice in ES".
   - BPLW partners' names, emails, phones and property addresses are in

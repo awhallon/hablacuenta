@@ -3539,6 +3539,88 @@ function capturePdfText(win) {
 }
 const todayMDY = () => { const n = new Date(); return `${n.getMonth() + 1}/${n.getDate()}/${n.getFullYear()}`; };
 
+async function testInvoiceNumbersCanBeCorrected() {
+  console.log("\n=== TEST SUITE 67: Invoice numbers after switching phones ===");
+  const h = batchBDom("bplw");
+  await wait(150);
+  const alerts = []; h.win.alert = (m) => alerts.push(m);
+  const ls = (k) => h.win.localStorage.getItem(k), hist = () => JSON.parse(ls("alfonso_history"));
+  const set = (id, v) => { h.doc.getElementById(id).value = v; };
+  const make = (over) => h.ev(`resetChat(); invoiceType = "labor"; invoiceData = ${JSON.stringify(batchBInvoice(over))}; showInvoicePreview(invoiceData);`);
+  make(); await h.ev(`generatePDF("labor", null)`);
+  check("New phone: the first invoice comes out as 10001", hist().length === 1 && hist()[0].invNum === 10001);
+  make({ job_address: "9 Oak St" });
+  check("A draft under way shows 10002", h.preview().includes("#10002"));
+
+  h.ev(`showHistory(); viewHistoryInvoice(0)`);
+  h.button("Change Invoice Number").click();
+  check("The editor starts with the current number", h.doc.getElementById("editNumberInput").value === "10001");
+  set("editNumberInput", "abc"); h.button("Save Changes").click();
+  check("Letters are refused", alerts.length === 1 && hist()[0].invNum === 10001);
+  h.button("Do Not Save").click();
+  check("Back without saving returns to the invoice, unchanged", h.preview().includes("#10001") && h.ev("laborNum") === 10002);
+  h.button("Change Invoice Number").click();
+  set("editNumberInput", "10,023"); h.button("Save Changes").click();
+  check("10001 becomes 10023, typed with a comma", h.preview().includes("#10023") && hist()[0].invNum === 10023 && hist()[0].invoiceData.assignedInvNum === 10023);
+  check("History has one copy, none under the old number", hist().length === 1);
+  check("The next number follows automatically and is stored", ls("laborNum") === "10024" && h.chat().includes("next one will be #10024"));
+  const texts = capturePdfText(h.win);
+  await h.ev(`generatePDF("labor", 10023)`);
+  check("The corrected PDF prints 10023", texts.some(x => x.includes("Invoice #10023")) && hist().length === 1);
+  h.ev(`closeHistoryView()`);
+  check("The draft under way now shows 10024", h.preview().includes("#10024") && h.preview().includes("9 Oak St"));
+
+  // From the draft itself
+  h.button("Something needs correcting").click(); h.button("Invoice Number").click();
+  set("editNumberInput", "10023"); h.button("Save Changes").click();
+  check("A number already used is refused, naming the other invoice", alerts.length === 2 && alerts[1].includes("1952 Caspian") && h.ev("invoiceData.assignedInvNum") === undefined);
+  set("editNumberInput", "10030"); h.button("Save Changes").click();
+  await h.ev(`generatePDF("labor", null)`);
+  check("A draft can be given its own number before its PDF", hist()[0].invNum === 10030 && h.ev("laborNum") === 10031);
+  h.ev(`saveForLater()`);
+  h.button("Something needs correcting").click(); h.button("Invoice Number").click();
+  set("editNumberInput", "10024"); h.button("Save Changes").click();
+  check("Changing it after the PDF changes History and Uncompleted too", hist().length === 2 && hist()[0].invNum === 10024 && JSON.parse(ls("alfonso_incomplete"))[0].invoiceData.assignedInvNum === 10024);
+  check("Lowering an invoice's number doesn't move the counter back", h.ev("laborNum") === 10031);
+
+  // My Info
+  h.ev(`resetChat(); showSettings()`);
+  check("My Info shows both next numbers", h.doc.getElementById("setNextLaborNum").value === "10031" && h.doc.getElementById("setNextMatNum").value === "20001");
+  set("setNextLaborNum", "10023"); h.ev(`saveSettingsForm()`);
+  check("My Info refuses a number already used", alerts.length === 3 && ls("laborNum") === "10031");
+  set("setNextLaborNum", ""); h.ev(`saveSettingsForm()`);
+  check("My Info refuses an empty number", alerts.length === 4 && ls("laborNum") === "10031");
+  set("setNextLaborNum", "10022"); set("setNextMatNum", "20,015"); h.ev(`saveSettingsForm()`);
+  check("My Info saves both next numbers", ls("laborNum") === "10022" && ls("matNum") === "20015" && alerts.length === 4);
+  make({ job_address: "1 A St" }); await h.ev(`generatePDF("labor", null)`);
+  check("The next invoice uses the number from My Info", hist()[0].invNum === 10022);
+  make({ job_address: "2 B St" }); await h.ev(`generatePDF("labor", null)`);
+  check("Counting on skips the numbers already used", hist()[0].invNum === 10025 && hist().length === 4);
+  h.ev(`setLang("es"); showSettings()`);
+  check("The new labels are in Spanish too", h.doc.getElementById("lblNextNumbers").textContent === "Número de la próxima factura");
+}
+
+async function testNoDuplicateInvoiceNumbers() {
+  console.log("\n=== TEST SUITE 68: No duplicate numbers after a canceled share; corrections stay in History ===");
+  const h = batchBDom("bplw");
+  await wait(150);
+  const hist = () => JSON.parse(h.win.localStorage.getItem("alfonso_history") || "[]");
+  let cancel = true;
+  h.win.navigator.canShare = () => true;
+  h.win.navigator.share = async () => { if (cancel) throw Object.assign(new Error("x"), { name: "AbortError" }); };
+  const make = (over) => h.ev(`resetChat(); invoiceType = "labor"; invoiceData = ${JSON.stringify(batchBInvoice(over))}; showInvoicePreview(invoiceData);`);
+  make(); await h.ev(`shareInvoicePDF("labor", null)`);
+  check("A canceled share is not put in History", hist().length === 0);
+  cancel = false; await h.ev(`shareInvoicePDF("labor", null)`);
+  make({ job_address: "9 Oak St" }); await h.ev(`shareInvoicePDF("labor", null)`);
+  check("Cancel, share again, next invoice: two different numbers", hist().map(x => x.invNum).join() === "10002,10001");
+  h.ev(`invoiceData.job_address = "10 Oak St"`); await h.ev(`shareInvoicePDF("labor", null)`);
+  check("A correction shared again is stored, not just shown", hist().length === 2 && hist()[0].invoiceData.job_address === "10 Oak St");
+  const r = batchBDom("bplw", { alfonso_history: JSON.stringify(hist()), laborNum: "10001" });
+  await wait(150);
+  check("A counter that restarted never reuses a number in History", r.ev(`nextInvoiceNumber("labor")`) === 10003);
+}
+
 async function testBatchBBackToAddress() {
   console.log("\n=== TEST SUITE 63: Batch B1 — Back shows the address chips again ===");
   const h = batchBDom("bplw");
@@ -4003,6 +4085,8 @@ async function testJuly2BatchColorAndLayoutFixes() {
     await testBatchBStepsAndDraft();
     await testBatchBMaterialsSaveAndHistory();
     await testLanguageRememberedInMyInfo();
+    await testInvoiceNumbersCanBeCorrected();
+    await testNoDuplicateInvoiceNumbers();
   } catch (e) {
     console.log("FATAL TEST ERROR:", e.message);
     console.log(e.stack);

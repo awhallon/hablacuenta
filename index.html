@@ -251,6 +251,18 @@ input[type=file]{display:none;}
         <option id="optGeneric" value="generic">My Own Clients Only</option>
         <option id="optBplw" value="bplw">My Own Clients and BPLW Management (Andrew Whallon &amp; Richard Baisz)</option>
       </select>
+      <label id="lblNextNumbers" style="font-size:12px;color:#555;display:block;margin-bottom:4px;">Next invoice number</label>
+      <div id="nextNumbersHint" style="font-size:11px;color:#888;margin-bottom:6px;">Only change this if you switched phones.</div>
+      <div style="display:flex;gap:8px;margin-bottom:16px;">
+        <div style="flex:1;">
+          <label id="lblNextLaborNum" for="setNextLaborNum" style="font-size:11px;color:#888;display:block;margin-bottom:3px;">With labor</label>
+          <input id="setNextLaborNum" type="text" inputmode="numeric" style="width:100%;padding:10px;border-radius:8px;border:1px solid #E5E7EB;font-size:14px;">
+        </div>
+        <div style="flex:1;">
+          <label id="lblNextMatNum" for="setNextMatNum" style="font-size:11px;color:#888;display:block;margin-bottom:3px;">Materials only</label>
+          <input id="setNextMatNum" type="text" inputmode="numeric" style="width:100%;padding:10px;border-radius:8px;border:1px solid #E5E7EB;font-size:14px;">
+        </div>
+      </div>
       <div id="settingsSavedMsg" style="display:none;color:#16A34A;font-size:13px;margin-top:10px;text-align:center;">✓ Saved</div>
     </div>
     <div class="action-row">
@@ -834,6 +846,36 @@ function saveIncomplete(){
 }
 function saveLaborNum(){try{localStorage.setItem("laborNum",String(laborNum));}catch(e){}}
 function saveMatNum(){try{localStorage.setItem("matNum",String(matNum));}catch(e){}}
+// Labor and combined invoices share one number series; materials-only invoices have their own.
+function invoiceNumberOwner(n){
+  const h=invoiceHistory.find(x=>x.invNum===n);
+  if(h) return h.invoiceData;
+  const e=incompleteInvoices.find(x=>x.invoiceData&&x.invoiceData.assignedInvNum===n);
+  return e?e.invoiceData:null;
+}
+function nextInvoiceNumber(type){
+  let n=type==="materials"?matNum:laborNum;
+  while(invoiceNumberOwner(n)) n++;
+  return n;
+}
+// Moves the counter past a number as soon as an invoice has it, even if sharing is then canceled,
+// so the next invoice can never get the same one.
+function claimInvoiceNumber(type,n){
+  if(type==="materials"){if(n>=matNum){matNum=n+1;saveMatNum();}}
+  else if(n>=laborNum){laborNum=n+1;saveLaborNum();}
+}
+// Accepts "10,023" or "#10023". Returns null if it isn't a usable number.
+function parseInvoiceNumber(text){
+  const clean=String(text).replace(/[#,.\s]/g,"");
+  return /^\d{1,9}$/.test(clean)&&parseInt(clean,10)>0?parseInt(clean,10):null;
+}
+function alertBadInvoiceNumber(){
+  alert(t("Escribe el número de factura solo con números, por ejemplo 10023.","Enter the invoice number using digits only, for example 10023."));
+}
+function alertInvoiceNumberUsed(n){
+  const where=(invoiceNumberOwner(n)||{}).job_address||"";
+  alert(t(`El número ${n} ya está en otra factura${where?" ("+where+")":""}. Usa otro número.`,`Number ${n} is already on another invoice${where?" ("+where+")":""}. Use a different number.`));
+}
 function loadHistory(){try{return JSON.parse(localStorage.getItem("alfonso_history")||"[]");}catch(e){return[];}}
 function saveHistory(){
   try{localStorage.setItem("alfonso_history",JSON.stringify(invoiceHistory));return true;}
@@ -847,6 +889,7 @@ function recordInvoiceHistory(type,invNum){
     existing.invoiceData=JSON.parse(JSON.stringify(invoiceData));
     existing.receipts=[...receipts];
     existing.jobPhotos=[...jobPhotos];
+    saveHistory();
     return;
   }
   invoiceHistory.unshift({
@@ -981,6 +1024,10 @@ function applyStaticTranslations(){
   set("lblState","Estado","State");
   set("lblZip","Código Postal","Zip Code");
   set("lblPhone","Teléfono","Phone");
+  set("lblNextNumbers","Número de la próxima factura","Next invoice number");
+  set("nextNumbersHint","Cámbialo solo si cambiaste de teléfono.","Only change this if you switched phones.");
+  set("lblNextLaborNum","Con trabajo","With labor");
+  set("lblNextMatNum","Solo materiales","Materials only");
   set("lblBillingSetup","Configuración de Facturación","Billing Setup");
   set("optGeneric","Solo Mis Propios Clientes","My Own Clients Only");
   set("optBplw","Mis Propios Clientes y BPLW Management (Andrew Whallon y Richard Baisz)","My Own Clients and BPLW Management (Andrew Whallon & Richard Baisz)");
@@ -1115,6 +1162,8 @@ function showSettings(){
   document.getElementById("setMode").value=contractorInfo.mode||"bplw";
   document.getElementById("setTalkLang").value=lang;
   document.getElementById("setInvLang").value=invoiceLang;
+  document.getElementById("setNextLaborNum").value=nextInvoiceNumber("labor");
+  document.getElementById("setNextMatNum").value=nextInvoiceNumber("materials");
   document.getElementById("settingsSavedMsg").style.display="none";
   showSettingsDiscardButton();
 }
@@ -1143,6 +1192,15 @@ function saveSettingsForm(){
   const phone=formatPhone(document.getElementById("setPhone").value.trim());
   const mode=document.getElementById("setMode").value;
   if(!firstName){alert(t("Se requiere el nombre.","First name is required."));return;}
+  const newLaborNum=parseInvoiceNumber(document.getElementById("setNextLaborNum").value);
+  const newMatNum=parseInvoiceNumber(document.getElementById("setNextMatNum").value);
+  if(newLaborNum===null||newMatNum===null){alertBadInvoiceNumber();return;}
+  for(const n of [newLaborNum,newMatNum]) if(invoiceNumberOwner(n)){alertInvoiceNumberUsed(n);return;}
+  if(newLaborNum!==laborNum||newMatNum!==matNum){
+    laborNum=newLaborNum;matNum=newMatNum;
+    saveLaborNum();saveMatNum();
+    if(invoiceData&&draftStep==="draft") showInvoicePreview(invoiceData);
+  }
   const wasFirstTime=isFirstTimeUser();
   contractorInfo={firstName,lastName,businessName,address,phone,mode};
   saveContractorInfo();
@@ -1236,6 +1294,7 @@ function closeHistoryView(){
   invoiceData=v.invoiceData;receipts=v.receipts;jobPhotos=v.jobPhotos;invoiceType=v.invoiceType;
   document.getElementById("invoiceArea").innerHTML=v.invoiceHtml;
   setPhotoSections(v.showJob,v.showReceipts);
+  if(v.numbersChanged&&invoiceData&&draftStep==="draft") showInvoicePreview(invoiceData);
 }
 function startNewInvoiceFromHistory(){
   hideHistory();
@@ -1244,7 +1303,7 @@ function startNewInvoiceFromHistory(){
 function viewHistoryInvoice(i){
   const h=invoiceHistory[i];
   hideHistory();
-  historyView={invoiceData,receipts,jobPhotos,invoiceType,invNum:h.invNum,
+  historyView={entry:h,invoiceData,receipts,jobPhotos,invoiceType,invNum:h.invNum,
     invoiceHtml:document.getElementById("invoiceArea").innerHTML,
     showJob:isShown("jobPhotoSection"),showReceipts:isShown("receiptSection")};
   document.getElementById("mainPanel").classList.add("viewing-history");
@@ -2519,7 +2578,8 @@ function showInvoicePreview(d,viewNum){
   const buttonsHtml=type=>`${!viewNum?`<button class="draft-btn draft-btn-correct" onclick="showCorrectionMenu('${type}')">✏️ ${t("Algo necesita corrección","Something needs correcting")}</button>`:""}
       <button class="draft-btn draft-btn-pdf" onclick="generatePDF('${type}',${viewNum||"null"})">📄 ${t("Ver PDF de la Factura","View Invoice PDF")}</button>
       <button class="text-btn" onclick="shareInvoicePDF('${type}',${viewNum||"null"})">📤 ${t("Compartir Factura","Share Invoice")}</button>
-      ${!viewNum?`<button class="draft-btn draft-btn-save" onclick="saveForLater()">💾 ${t("Guardar Factura","Save Invoice")}</button>`:""}`;
+      ${!viewNum?`<button class="draft-btn draft-btn-save" onclick="saveForLater()">💾 ${t("Guardar Factura","Save Invoice")}</button>`
+        :`<button class="draft-btn draft-btn-correct" id="changeNumberBtn" onclick="showNumberEditor('${type}')">✏️ ${t("Cambiar Número de Factura","Change Invoice Number")}</button>`}`;
   if(!viewNum) setDraftStep("draft");
   let html="";
 
@@ -2528,7 +2588,7 @@ function showInvoicePreview(d,viewNum){
     html+=`<div class="invoice-preview">
       ${notice}
       <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;">${t("Factura — Trabajo y Materiales","Invoice — Labor & Materials")} <span class="tag combined">${t("Trabajo y Materiales","Labor & Materials")}</span></h3>
-      <div style="font-size:12px;color:#888;">#${viewNum||d.assignedInvNum||laborNum} &nbsp;·&nbsp; ${formatDisplayDate(invoiceDateOf(d))}</div>
+      <div style="font-size:12px;color:#888;">#${viewNum||d.assignedInvNum||nextInvoiceNumber("labor")} &nbsp;·&nbsp; ${formatDisplayDate(invoiceDateOf(d))}</div>
       <hr class="inv-sep">
       <div class="inv-label">${t("De","From")}</div><div>${displayName}<br>${contractorInfo.address}<br>${contractorInfo.phone}</div>
       <hr class="inv-sep">
@@ -2558,7 +2618,7 @@ function showInvoicePreview(d,viewNum){
     html+=`<div class="invoice-preview">
       ${notice}
       <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;">${t("Factura — Trabajo","Invoice — Labor")}</h3>
-      <div style="font-size:12px;color:#888;">#${viewNum||d.assignedInvNum||laborNum} &nbsp;·&nbsp; ${formatDisplayDate(invoiceDateOf(d))}</div>
+      <div style="font-size:12px;color:#888;">#${viewNum||d.assignedInvNum||nextInvoiceNumber("labor")} &nbsp;·&nbsp; ${formatDisplayDate(invoiceDateOf(d))}</div>
       <hr class="inv-sep">
       <div class="inv-label">${t("De","From")}</div><div>${displayName}<br>${contractorInfo.address}<br>${contractorInfo.phone}</div>
       <hr class="inv-sep">
@@ -2581,7 +2641,7 @@ function showInvoicePreview(d,viewNum){
     html+=`<div class="invoice-preview" style="margin-top:1rem;">
       ${notice}
       <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;">${t("Factura — Materiales","Invoice — Materials")} <span class="tag mat">${t("Materiales","Materials")}</span></h3>
-      <div style="font-size:12px;color:#888;">#${viewNum||d.assignedInvNum||matNum} &nbsp;·&nbsp; ${formatDisplayDate(invoiceDateOf(d))}</div>
+      <div style="font-size:12px;color:#888;">#${viewNum||d.assignedInvNum||nextInvoiceNumber("materials")} &nbsp;·&nbsp; ${formatDisplayDate(invoiceDateOf(d))}</div>
       <hr class="inv-sep">
       <div class="inv-label">${t("De","From")}</div><div>${displayName}<br>${contractorInfo.address}<br>${contractorInfo.phone}</div>
       <hr class="inv-sep">
@@ -2628,6 +2688,7 @@ function showCorrectionMenu(type){
     <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;">${t("¿Qué necesita corrección?","What needs to be corrected?")}</h3>
     <div style="display:flex;flex-direction:column;gap:6px;margin-top:10px;">
       ${fields.map(f=>`<button class="correct-btn" onclick="showFieldEditor('${f.key}')">✏️ ${f.label}</button>`).join("")}
+      <button class="correct-btn" onclick="showNumberEditor('${type}')">✏️ ${t("Número de Factura","Invoice Number")}</button>
     </div>
     <button class="edit-cancel-btn" onclick="showInvoicePreview(invoiceData)">${t("Cancelar","Cancel")}</button>
   </div>`;
@@ -2636,6 +2697,49 @@ function showCorrectionMenu(type){
 }
 
 let currentCorrectionType=null;
+
+// Works for the draft on screen and for an invoice opened from History.
+function shownInvoiceNumber(type){
+  return historyView?historyView.invNum:(invoiceData.assignedInvNum||nextInvoiceNumber(type));
+}
+function showNumberEditor(type){
+  if(!invoiceData) return;
+  const area=document.getElementById("invoiceArea");
+  const back=historyView?"showInvoicePreview(invoiceData,historyView.invNum)":`showCorrectionMenu('${type}')`;
+  area.innerHTML=`<div class="invoice-preview">
+    <div class="edit-field-section"><label class="inv-label" for="editNumberInput">${t("Número de Factura","Invoice Number")}</label>
+      <input type="text" inputmode="numeric" id="editNumberInput" class="edit-field-input" value="${shownInvoiceNumber(type)}"></div>
+    <button class="edit-save-btn" onclick="saveNumberEdit('${type}')">✓ ${t("Guardar Cambios","Save Changes")}</button>
+    <button class="action-btn-danger" style="width:100%;margin-top:8px;" onclick="${back}">${t("← Atrás, No Guardar","← Back, Do Not Save")}</button>
+  </div>`;
+  if(area.scrollIntoView) area.scrollIntoView({behavior:"smooth",block:"start"});
+}
+function saveNumberEdit(type){
+  const n=parseInvoiceNumber(document.getElementById("editNumberInput").value);
+  const old=shownInvoiceNumber(type);
+  if(n===null){alertBadInvoiceNumber();return;}
+  if(n!==old){
+    if(invoiceNumberOwner(n)){alertInvoiceNumberUsed(n);return;}
+    // The same invoice can also be in History, in Uncompleted and open as the current draft.
+    // Change every copy, so the old number doesn't stay behind on one of them.
+    const same=x=>!!x&&(x===invoiceData||(x.assignedInvNum===old&&x.job_address===invoiceData.job_address&&x.bill_to_name===invoiceData.bill_to_name));
+    const hist=invoiceHistory.filter(h=>h.type===type&&h.invNum===old&&same(h.invoiceData));
+    if(historyView&&!hist.includes(historyView.entry)) hist.push(historyView.entry);
+    const copies=[...hist.map(h=>h.invoiceData),...incompleteInvoices.map(e=>e.invoiceData),historyView&&historyView.invoiceData].filter(same);
+    hist.forEach(h=>{h.invNum=n;});
+    copies.forEach(x=>{x.assignedInvNum=n;});
+    invoiceData.assignedInvNum=n;
+    if(historyView){historyView.invNum=n;historyView.numbersChanged=true;}
+    saveHistory();saveIncomplete();
+    claimInvoiceNumber(type,n);
+    const next=nextInvoiceNumber(type);
+    addAIMsg(t(
+      `✓ Esta factura ahora es la #${n}. La próxima será la #${next}.${hist.length?" Si ya la enviaste, compártela otra vez para que el cliente tenga el número correcto.":""}`,
+      `✓ This invoice is now #${n}. The next one will be #${next}.${hist.length?" If you already sent it, share it again so the client has the right number.":""}`
+    ));
+  }
+  showInvoicePreview(invoiceData,historyView?historyView.invNum:undefined);
+}
 
 function showFieldEditor(key){
   const d=invoiceData;
@@ -2973,7 +3077,7 @@ async function buildPDF(type,forceNum){
   } else if(invoiceData.assignedInvNum){
     invNum=invoiceData.assignedInvNum;
   } else {
-    invNum=isCombined?laborNum:isLabor?laborNum:matNum;
+    invNum=nextInvoiceNumber(type);
     invoiceData.assignedInvNum=invNum;
     isFreshAssignment=true;
     // If this draft is also in Uncompleted, store the number there too, so reopening it later
@@ -3076,7 +3180,8 @@ async function generatePDF(type,forceNum){
   const viewerWindow=window.open("","_blank");
   const built=await buildPDF(type,forceNum);
   if(!built){ if(viewerWindow) viewerWindow.close(); return; }
-  const {doc,fname,isLabor,isCombined,invNum,isFreshAssignment}=built;
+  const {doc,fname,isLabor,isCombined,invNum}=built;
+  if(!forceNum) claimInvoiceNumber(type,invNum);
   const blob=doc.output("blob");
   const blobUrl=URL.createObjectURL(blob);
   if(viewerWindow && !viewerWindow.closed){
@@ -3087,7 +3192,6 @@ async function generatePDF(type,forceNum){
     window.open(blobUrl,"_blank")||(window.location.href=blobUrl);
   }
   recordInvoiceHistory(type,invNum);
-  if(isFreshAssignment){if(isCombined||isLabor){laborNum++;saveLaborNum();}else{matNum++;saveMatNum();}}
   addAIMsg(t(
     `📄 Factura generada. Si quieres guardar una copia, usa la opción de descarga de tu navegador, o toca "Compartir Factura".`,
     `📄 Invoice generated. If you'd like to save a copy, use your browser's download option, or tap "Share Invoice".`
@@ -3098,7 +3202,8 @@ async function generatePDF(type,forceNum){
 async function shareInvoicePDF(type,forceNum){
   const built=await buildPDF(type,forceNum);
   if(!built)return;
-  const {doc,fname,isLabor,isCombined,invNum,isFreshAssignment}=built;
+  const {doc,fname,isLabor,isCombined,invNum}=built;
+  if(!forceNum) claimInvoiceNumber(type,invNum);
   const blob=doc.output("blob");
   const file=new File([blob],fname,{type:"application/pdf"});
   const shareText=`${isCombined?"Invoice (labor & materials)":isLabor?"Labor invoice":"Materials invoice"} from ${contractorDisplayName(contractorInfo)}.`;
@@ -3106,7 +3211,6 @@ async function shareInvoicePDF(type,forceNum){
     try{
       await navigator.share({files:[file],title:fname,text:shareText});
       recordInvoiceHistory(type,invNum);
-      if(isFreshAssignment){if(isCombined||isLabor){laborNum++;saveLaborNum();}else{matNum++;saveMatNum();}}
       addAIMsg("📤 Invoice shared!");
     }catch(e){
       if(e.name!=="AbortError") addAIMsg(t(
@@ -3118,7 +3222,6 @@ async function shareInvoicePDF(type,forceNum){
     // Fallback: browser doesn't support sharing files (e.g. desktop) — fall back to download
     doc.save(fname);
     recordInvoiceHistory(type,invNum);
-    if(isFreshAssignment){if(isCombined||isLabor){laborNum++;saveLaborNum();}else{matNum++;saveMatNum();}}
     addAIMsg(`📄 Your browser doesn't support direct sharing — PDF downloaded instead: ${fname}.`);
   }
   document.getElementById("chatBox").scrollTop=document.getElementById("chatBox").scrollHeight;
