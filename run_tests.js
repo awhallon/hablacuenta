@@ -3700,6 +3700,59 @@ async function testPromptTabNames() {
   });
 }
 
+async function testCorrectingTheCustomer() {
+  console.log("\n=== TEST SUITE 75: Correcting Partner / Client changes who is billed ===");
+  const seed = JSON.stringify([{ name: "Bob Hill", address: "1 B St", email: "b@x.com", phone: "310-555-0001" }, { name: 'Maria "M" Lopez', address: "2 M St", email: "m@x.com", phone: "310-555-0002" }]);
+  const setup = async (mode, over) => {
+    const h = batchBDom(mode, { alfonso_clients: seed });
+    await wait(100);
+    h.ev(`invoiceType = "labor"; invoiceData = ${JSON.stringify(batchBInvoice(over))}; setInvoiceDates(invoiceData); showInvoicePreview(invoiceData);`);
+    h.open = () => { h.button("Something needs correcting").click(); h.button("Partner / Client").click(); };
+    h.selected = () => [...h.doc.querySelectorAll(".edit-partner-row.selected")].map(r => r.textContent).join();
+    h.pick = (name) => { h.open(); [...h.doc.querySelectorAll(".edit-partner-row")].find(r => r.textContent === name).click(); h.button("Save Changes").click(); };
+    h.type = (name) => { h.open(); h.doc.getElementById("editPartnerCustom").value = name; h.button("Save Changes").click(); };
+    h.bill = () => h.ev(`[invoiceData.bill_to_name, invoiceData.bill_to_address, invoiceData.bill_to_email, invoiceData.bill_to_phone, invoiceData.ordered_by].join("|")`);
+    h.clients = () => JSON.parse(h.win.localStorage.getItem("alfonso_clients"));
+    return h;
+  };
+  const BOB = { bill_to_name: "Bob Hill", bill_to_address: "1 B St", bill_to_email: "b@x.com", bill_to_phone: "310-555-0001", ordered_by: "" };
+  const MARIA = 'Maria "M" Lopez|2 M St|m@x.com|310-555-0002|';
+
+  const g = await setup("generic", BOB);
+  g.open();
+  check("The customer being billed is the one selected", g.selected() === "Bob Hill" && g.doc.getElementById("editPartnerCustom").value === "" && !g.preview().includes("BPLW"));
+  g.button("Save Changes").click();
+  check("Saving without a change changes nothing", g.bill() === "Bob Hill|1 B St|b@x.com|310-555-0001|");
+  g.pick('Maria "M" Lopez');
+  check("Picking another client changes the name, address, email and phone", g.bill() === MARIA && g.preview().includes("2 M St") && !g.preview().includes("Bob"));
+  check("The job address is remembered for the right client", g.ev(`getClientAddresses('Maria "M" Lopez').length`) === 1);
+  const texts = capturePdfText(g.win);
+  await g.ev(`generatePDF("labor", null)`);
+  check("The PDF bills the right client", texts.some(x => x.includes("Maria")) && !texts.some(x => x.includes("Bob")));
+  g.type("bob hill");
+  check("Typing a saved name uses the saved client, and History is updated", g.bill() === "Bob Hill|1 B St|b@x.com|310-555-0001|" && JSON.parse(g.win.localStorage.getItem("alfonso_history")).map(x => x.invNum + x.invoiceData.bill_to_name).join() === "10001Bob Hill" && g.clients().length === 2);
+  g.type("Rosa Diaz");
+  check("A new name never keeps the old client's address, and is saved once", g.bill() === "Rosa Diaz||||" && g.clients().length === 3 && g.chat().includes("now for Rosa Diaz. No address is saved"));
+  g.ev(`showHistory(); viewHistoryInvoice(0)`);
+  g.pick("Bob Hill");
+  check("Works from History and keeps the number", g.preview().includes("#10001") && JSON.parse(g.win.localStorage.getItem("alfonso_history"))[0].invoiceData.bill_to_name === "Bob Hill");
+
+  const old = await setup("generic", Object.assign({}, BOB, { ordered_by: 'Maria "M" Lopez' }));
+  old.pick('Maria "M" Lopez');
+  check("An invoice left wrong by the old bug can be put right", old.bill() === MARIA);
+
+  const b = await setup("bplw", { bill_to_email: "andywhallon@yahoo.com" });
+  const po = b.ev("invoiceData.bill_to_address");
+  b.pick("Richard Baisz");
+  check("BPLW: another partner is still billed to BPLW, with that partner's email", b.bill() === `BPLW Management|${po}|baisz@sbcglobal.net||Richard Baisz`);
+  b.type("Someone Else");
+  check("BPLW: a typed name is who ordered it, and is not saved as a client", b.bill().startsWith("BPLW Management|") && b.bill().endsWith("|Someone Else") && b.clients().length === 2);
+  b.pick('Maria "M" Lopez');
+  check("BPLW to your own client: billed to the client, no partner left on it", b.bill() === MARIA && !b.preview().includes("Ordered By"));
+  b.pick("Gerry Baisz");
+  check("Your own client to BPLW: billed to BPLW again", b.bill() === "BPLW Management|PO Box 9395, Long Beach CA 90810|gerrybaisz@me.com|310-963-7322|Gerry Baisz" && b.clients().length === 2);
+}
+
 async function testBatchBBackToAddress() {
   console.log("\n=== TEST SUITE 63: Batch B1 — Back shows the address chips again ===");
   const h = batchBDom("bplw");
@@ -4171,6 +4224,7 @@ async function testJuly2BatchColorAndLayoutFixes() {
     await testPhoneDateGivenToAI();
     await testFinishedInvoicesOnlyInHistory();
     await testPromptTabNames();
+    await testCorrectingTheCustomer();
   } catch (e) {
     console.log("FATAL TEST ERROR:", e.message);
     console.log(e.stack);

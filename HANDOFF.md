@@ -21,7 +21,7 @@ _Last updated: 2026-12-23 (Batch B on main, proposal written)_
 - **After that:** stop. The Backlog stays unbuilt until Andy picks from it.
 - **Waiting on Andy:** see "Open questions" (first one is about Save Invoice).
 
-Test suite: 915 passed, 0 failed (Batch B had 841; the tests for the removed
+Test suite: 928 passed, 0 failed (Batch B had 841; the tests for the removed
 ES/EN switches, Suites 43 and 44, were deleted and others rewritten). run_tests.js needs jsdom and
 fake-indexeddb@5 installed outside the repo, with NODE_PATH pointing there.
 
@@ -216,8 +216,12 @@ So email and phone are no longer asked in the interview.
 - Also fixed on the way: "unit 5" printed as "Unit unit 5"; a zip code before a period
   broke onto a new line; an old draft sharing a number could overwrite another
   invoice in History.
-- Noticed, NOT changed: "Partner / Client" in the corrections changes who ordered the job,
-  not the Bill To name. With your own clients that leaves the wrong customer on the invoice.
+- "Partner / Client" correction: BUILT and tested 2026-12-26, NOT pushed (waiting for Andy).
+  It now changes the Bill To name, address, email and phone too, and works for drafts and
+  from History. A new typed name is saved to My Clients with a blank address, never the old
+  client's. In BPLW mode the list shows partners and your own clients, so a bill can be
+  moved between them; a typed name that isn't a saved client stays billed to BPLW.
+  The job address also stays saved under the first (wrong) client.
 
 ### PROPOSE ONLY (do not build) — PROPOSAL WRITTEN 2026-12-23, waiting on Andy
 - Stop strangers using the server and spending Andy's Anthropic credits.

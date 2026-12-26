@@ -2888,14 +2888,22 @@ function showFieldEditor(key){
     bodyHtml=`<label class="inv-label">${t("Dirección del Trabajo","Job Address")}</label>
       <input type="text" id="editFieldInput" class="edit-field-input" value="${(d.job_address||"").replace(/"/g,"&quot;")}">`;
   } else if(key==="ordered_by"){
-    const options=contractorInfo.mode==="bplw"?BPLW_PARTNERS.map(p=>p.name):savedClients.map(c=>c.name);
-    const currentIsKnown=options.includes(d.ordered_by);
+    const forBplw=billedToBplw(d);
+    const current=(forBplw&&d.ordered_by)||d.bill_to_name||"";
+    const partners=contractorInfo.mode==="bplw"||forBplw?BPLW_PARTNERS:[];
+    const row=(name,kind)=>`<div class="edit-partner-row${norm(name)===norm(current)&&(kind==="partner")===forBplw?" selected":""}" data-name="${escapeHtml(name)}" data-kind="${kind}" onclick="selectEditPartner(this)">${escapeHtml(name)}</div>`;
+    const heading=(text)=>`<div class="inv-label" style="margin-top:10px;">${text}</div>`;
+    const known=partners.some(p=>forBplw&&norm(p.name)===norm(current))||(!forBplw&&!!findClient(current));
     bodyHtml=`<label class="inv-label">${t("Socio / Cliente","Partner / Client")}</label>
       <div id="editPartnerList">
-        ${options.map(name=>`<div class="edit-partner-row${name===d.ordered_by?" selected":""}" data-name="${name.replace(/"/g,"&quot;")}" onclick="selectEditPartner(this)">${name}</div>`).join("")||`<div style="font-size:12px;color:#888;padding:6px 0;">${t("No hay opciones guardadas.","No saved options.")}</div>`}
+        ${partners.length?heading(t("Cobrar a BPLW Management, ordenado por:","Bill BPLW Management, ordered by:")):""}
+        ${partners.map(p=>row(p.name,"partner")).join("")}
+        ${partners.length&&savedClients.length?heading(t("Cobrar a mi propio cliente:","Bill my own client:")):""}
+        ${savedClients.map(c=>row(c.name,"client")).join("")}
+        ${partners.length||savedClients.length?"":`<div style="font-size:12px;color:#888;padding:6px 0;">${t("No hay opciones guardadas.","No saved options.")}</div>`}
       </div>
-      <label class="inv-label" style="margin-top:10px;display:block;">${t("O escribe un nombre","Or type a name")}</label>
-      <input type="text" id="editPartnerCustom" class="edit-field-input" value="${currentIsKnown?"":(d.ordered_by||"").replace(/"/g,"&quot;")}" placeholder="${t("Nombre personalizado","Custom name")}">`;
+      <label class="inv-label" style="margin-top:10px;display:block;">${forBplw?t("O escribe quién lo ordenó (se sigue cobrando a BPLW)","Or type who ordered it (still billed to BPLW)"):t("O escribe un nombre","Or type a name")}</label>
+      <input type="text" id="editPartnerCustom" class="edit-field-input" value="${known?"":escapeHtml(current)}" placeholder="${t("Nombre personalizado","Custom name")}">`;
   } else if(key==="work_items"){
     bodyHtml=`<label class="inv-label">${t("Trabajo Realizado","Work Performed")}</label>
       <div id="editLineItems">
@@ -2953,6 +2961,45 @@ function selectEditPartner(el){
   if(customInput) customInput.value="";
 }
 
+function billedToBplw(d){return contractorInfo.mode==="bplw"&&!d.bill_to_name||isBplwName(d.bill_to_name);}
+// Changes who the invoice is for: the Bill To name and contact details, and who ordered the job.
+// kind is "partner" or "client" for a tapped name, and blank for a typed one.
+function setInvoiceCustomer(d,typed,kind){
+  const name=typed.replace(/\s+/g," ").trim();
+  const forBplw=billedToBplw(d);
+  const partner=kind!=="client"&&(contractorInfo.mode==="bplw"||forBplw)&&BPLW_PARTNERS.find(p=>norm(p.name)===norm(name));
+  if(partner){
+    if(!forBplw||!d.bill_to_name){
+      d.bill_to_name="BPLW Management";
+      d.bill_to_address="PO Box 9395, Long Beach CA 90810";
+      d.bill_to_email=partner.email;
+      d.bill_to_phone=partner.phone;
+    } else {
+      // Another partner's email or phone must not stay on the invoice
+      if(BPLW_PARTNERS.some(p=>p.email===d.bill_to_email)) d.bill_to_email=partner.email;
+      if(BPLW_PARTNERS.some(p=>p.phone===d.bill_to_phone)) d.bill_to_phone=partner.phone;
+    }
+    d.ordered_by=partner.name;
+    return;
+  }
+  // A typed name that isn't a saved client: someone else at BPLW ordered it
+  if(forBplw&&kind!=="client"&&!findClient(name)){d.ordered_by=name;return;}
+  const before=d.bill_to_name;
+  if(norm(before)!==norm(name)){
+    const c=addClient({name});
+    d.bill_to_name=c.name;
+    d.bill_to_address=c.address;
+    d.bill_to_email=c.email;
+    d.bill_to_phone=c.phone;
+    if(d.job_address) saveClientAddress(c.name,{id:"custom_"+Date.now(),display:d.job_address.split(",")[0].trim(),full:d.job_address});
+    if(!c.address) addAIMsg(t(
+      `La factura ahora es para ${c.name}. No hay dirección guardada. Para agregarla, toca "Algo necesita corrección" y luego "Dirección del Cliente".`,
+      `The invoice is now for ${c.name}. No address is saved. To add one, tap "Something needs correcting", then "Client's Address".`
+    ));
+    d.ordered_by="";
+  }
+}
+
 function saveFieldEdit(key){
   const d=invoiceData;
   // Invoices from before invoice_date existed kept their invoice date in "date".
@@ -2985,8 +3032,8 @@ function saveFieldEdit(key){
   } else if(key==="ordered_by"){
     const customValue=document.getElementById("editPartnerCustom").value.trim();
     const selected=document.querySelector("#editPartnerList .edit-partner-row.selected");
-    if(customValue) d.ordered_by=customValue;
-    else if(selected) d.ordered_by=selected.dataset.name;
+    if(customValue) setInvoiceCustomer(d,customValue);
+    else if(selected) setInvoiceCustomer(d,selected.dataset.name,selected.dataset.kind);
   } else if(key==="work_items"){
     const rows=document.querySelectorAll("#editLineItems .edit-line-row");
     const items=[];
