@@ -224,8 +224,9 @@ So email and phone are no longer asked in the interview.
   The job address also stays saved under the first (wrong) client.
 
 ### SERVER PROTECTION — DECIDED 2026-12-26: settings only, build nothing
-Andy's decision: turn off automatic credit reload in the Anthropic account (he does this;
-not confirmed done yet). No access codes: too much friction for users. server.js stays off
+Andy's decision: keep automatic credit reload off in the Anthropic account. CONFIRMED off
+2026-12-26 from his billing page. Open: check on the Console's usage page that the app uses
+this account and that the spending matches the invoices made. No access codes: too much friction for users. server.js stays off
 limits. The most that can be lost is the credit balance; if it runs out, the AI stops until
 he adds credit. If strangers ever drain it, look first at limits on the server that users
 don't see, then at private links tapped once. The original proposal is kept below.
