@@ -131,6 +131,15 @@ fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home sc
    - Keep a way back in: backing out of My Info without saving must return to
      this screen with the button still there.
 
+3. **Address suggestions in My Info.** NOT BUILT, waiting on Andy's decision.
+   Andy noticed (2026-12-26) that first-time setup doesn't offer a standardized
+   address and thought it was already in. It is not in the code or in the visible
+   history; it is the Backlog item "Google Places addresses (US only)".
+   Google needs an account with billing, and its key would sit in the public
+   index.html, so it must be locked to hablacuenta.com with a daily limit.
+   Free smaller step: let the phone offer the user's own saved address
+   (browser autofill). That helps My Info only, not job or client addresses.
+
 ### PROPOSE ONLY (do not build) — PROPOSAL WRITTEN 2026-12-23, waiting on Andy
 - Stop strangers using the server and spending Andy's Anthropic credits.
 
