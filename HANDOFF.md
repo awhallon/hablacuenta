@@ -223,7 +223,13 @@ So email and phone are no longer asked in the interview.
   moved between them; a typed name that isn't a saved client stays billed to BPLW.
   The job address also stays saved under the first (wrong) client.
 
-### PROPOSE ONLY (do not build) — PROPOSAL WRITTEN 2026-12-23, waiting on Andy
+### SERVER PROTECTION — DECIDED 2026-12-26: settings only, build nothing
+Andy's decision: turn off automatic credit reload in the Anthropic account (he does this;
+not confirmed done yet). No access codes: too much friction for users. server.js stays off
+limits. The most that can be lost is the credit balance; if it runs out, the AI stops until
+he adds credit. If strangers ever drain it, look first at limits on the server that users
+don't see, then at private links tapped once. The original proposal is kept below.
+
 - Stop strangers using the server and spending Andy's Anthropic credits.
 
 **The problem (read from server.js, commit 654cbe9).** `/api/chat` answers
