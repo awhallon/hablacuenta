@@ -21,7 +21,7 @@ _Last updated: 2026-12-23 (Batch B on main, proposal written)_
 - **After that:** stop. The Backlog stays unbuilt until Andy picks from it.
 - **Waiting on Andy:** see "Open questions" (first one is about Save Invoice).
 
-Test suite: 864 passed, 0 failed (Batch B had 841; the tests for the removed
+Test suite: 915 passed, 0 failed (Batch B had 841; the tests for the removed
 ES/EN switches, Suites 43 and 44, were deleted and others rewritten). run_tests.js needs jsdom and
 fake-indexeddb@5 installed outside the repo, with NODE_PATH pointing there.
 
@@ -118,7 +118,7 @@ fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home sc
 
 ### BATCH C: collecting (started 2026-12-26). Hold until Andy says to build/push
 1. **My Info switches language as soon as one is picked.** BUILT, not pushed.
-2. **Last first-time setup screen ("Tap My Info above to get started").** NOT BUILT.
+2. **Last first-time setup screen ("Tap My Info above to get started").** BUILT, not pushed.
    Andy, from his phone: the text box asks for typing when the real goal is
    entering business information, and the pulsing My Info button doesn't get noticed.
    - Stop the pulsing on the My Info button at the top.
@@ -200,7 +200,24 @@ So email and phone are no longer asked in the interview.
   already tells people they can edit this info. C1 therefore needs an Edit button in
   My Clients (name, address, email, phone), and a bill-to address correction on the invoice.
 
-**Status: plan sent, waiting for Andy to say "proceed".**
+**Status: Andy said proceed 2026-12-26. C1-C9 BUILT and tested, NOT pushed.** What was built:
+- C1: a typed name works like a tapped button. New name -> "Do you want to add their
+  address now?" Yes/No -> done; no email or phone. A partial match asks "Is this Maria
+  Lopez?". Whatever the app misses is saved when the interview finishes. Edit button in
+  My Clients; "Client's Address" in the invoice corrections (also saves to My Clients).
+- C4: full addresses are read in one go; only missing parts are asked. The unit is still
+  asked when it wasn't mentioned (one tap on No).
+- C5: the phone's date and the last 14 days go to the AI with every message. On-screen
+  invoices show the weekday with the completion date. The live AI's behavior is NOT tested.
+- C6, C7 done. C8 done together with item 2 (large My Info button, no pulsing).
+- C9: viewing or sharing the PDF moves the invoice to History, marked Finished. It can be
+  corrected there and keeps its number; corrections are stored at once. On opening, exact
+  copies left in Uncompleted are dropped; copies with different edits are kept.
+- Also fixed on the way: "unit 5" printed as "Unit unit 5"; a zip code before a period
+  broke onto a new line; an old draft sharing a number could overwrite another
+  invoice in History.
+- Noticed, NOT changed: "Partner / Client" in the corrections changes who ordered the job,
+  not the Bill To name. With your own clients that leaves the wrong customer on the invoice.
 
 ### PROPOSE ONLY (do not build) — PROPOSAL WRITTEN 2026-12-23, waiting on Andy
 - Stop strangers using the server and spending Andy's Anthropic credits.
@@ -259,13 +276,10 @@ button (paused), sharing the invoice preview as a text.
 
 ## Open questions / not yet decided
 
-- **Save Invoice (B8):** it saves to Uncompleted. Should it go to History instead?
 - **Outside testing:** Andy plans to have a different AI test the live site
   (given only the web address, never this repo). Reproduce each reported problem
   before changing anything.
 - **Found during Batch B, not fixed (not on the list yet):**
-  - The green Next Step button shows during first-time setup but does nothing
-    useful there; on the last setup screen the user must tap My Info instead.
   - Repetition: every receipt asks store, item, date, cost and photo separately,
     even for several items from the same store on the same day.
   - Headings on the PDF ("BILL TO", "NOTES"...) are always English, even with

@@ -359,58 +359,13 @@ async function testNewClientFlow() {
   check("After name, step advances to awaiting_address", win.eval('newClientState.step') === "awaiting_address");
   check("Name was stored correctly", win.eval('newClientState.data.name') === "Maria Lopez");
 
-  // Skip address entirely
-  win.eval(`document.getElementById("userInput").value = "Skip"; sendMsg();`);
-  check("After skipping address, step advances to email", win.eval('newClientState.step') === "email");
-  check("Skipped address stored as blank, not 'Skip'", win.eval('newClientState.data.address') === "");
-
-  // Provide email
-  win.eval(`document.getElementById("userInput").value = "maria@example.com"; sendMsg();`);
-  check("After email, step advances to phone", win.eval('newClientState.step') === "phone");
-
-  // Skip phone
-  win.eval(`document.getElementById("userInput").value = "Skip"; sendMsg();`);
-  check("After skipping phone, step advances to summary", win.eval('newClientState.step') === "summary");
-
-  const summaryHtml = win.document.getElementById("chatBox").innerHTML;
-  check("Summary shows the name", summaryHtml.includes("Maria Lopez"));
-  check("Summary shows blank address note", summaryHtml.includes("blank"));
-
-  // Confirm looks good -> should save and clear state
-  win.eval(`document.getElementById("userInput").value = "Looks good"; sendMsg();`);
-  check("newClientState cleared after saving", win.eval('newClientState') === null);
+  // Decline the address: the client is saved right away, with nothing else asked
+  win.eval(`document.getElementById("userInput").value = "No"; sendMsg();`);
+  check("Saying No to the address saves the client and ends the flow", win.eval('newClientState') === null);
+  check("No email or phone question", !/email|phone/i.test(win.document.getElementById("chatBox").textContent));
+  check("Says how to add the address later", win.document.getElementById("chatBox").textContent.includes('add their address later: tap "My Clients", then "Edit"'));
   const savedClients = JSON.parse(win.eval('JSON.stringify(savedClients)'));
-  const saved = savedClients.find(c => c.name === "Maria Lopez");
-  check("Client actually saved to savedClients with correct name", !!saved);
-  check("Saved client has blank address (not the word Skip)", saved && saved.address === "");
-  check("Saved client has correct email", saved && saved.email === "maria@example.com");
-
-  // Test the edit-before-saving path
-  const dom2 = freshDom();
-  const win2 = dom2.window;
-  await wait(300);
-  win2.eval('startNewClient()');
-  win2.eval(`document.getElementById("userInput").value = "Wrong Name"; sendMsg();`);
-  win2.eval(`document.getElementById("userInput").value = "Skip"; sendMsg();`); // address
-  win2.eval(`document.getElementById("userInput").value = "Skip"; sendMsg();`); // email
-  win2.eval(`document.getElementById("userInput").value = "Skip"; sendMsg();`); // phone, lands on summary
-  check("Reached summary step before testing edit", win2.eval('newClientState.step') === "summary");
-
-  win2.eval(`document.getElementById("userInput").value = "Fix something"; sendMsg();`);
-  check("Choosing fix-something moves to edit_field step", win2.eval('newClientState.step') === "edit_field");
-
-  win2.eval(`document.getElementById("userInput").value = "Name"; sendMsg();`);
-  check("Picking Name field moves to editing_name step", win2.eval('newClientState.step') === "editing_name");
-
-  win2.eval(`document.getElementById("userInput").value = "Corrected Name"; sendMsg();`);
-  check("After correction, returns to summary step", win2.eval('newClientState.step') === "summary");
-  const correctedSummary = win2.document.getElementById("chatBox").innerHTML;
-  check("Summary now shows corrected name", correctedSummary.includes("Corrected Name"));
-
-  win2.eval(`document.getElementById("userInput").value = "Looks good"; sendMsg();`);
-  const savedClients2 = JSON.parse(win2.eval('JSON.stringify(savedClients)'));
-  const saved2 = savedClients2.find(c => c.name === "Corrected Name");
-  check("Corrected name was the one actually saved (not the original typo)", !!saved2);
+  check("Client saved once, with a blank address", savedClients.length === 1 && savedClients[0].name === "Maria Lopez" && savedClients[0].address === "");
 
   // Test the full unified guided address flow with a unit number, launched via the client flow
   const dom4 = freshDom();
@@ -444,8 +399,8 @@ async function testNewClientFlow() {
 
   win4.eval(`document.getElementById("userInput").value = "90802"; sendMsg();`);
   check("After zip, guidedAddrState is cleared (handed back to client flow)", win4.eval('guidedAddrState') === null);
-  check("Client flow resumes at email step", win4.eval('newClientState.step') === "email");
-  const builtAddress = win4.eval('newClientState.data.address');
+  check("Client flow is finished and the client is saved", win4.eval('newClientState') === null && win4.eval('savedClients.length') === 1);
+  const builtAddress = win4.eval('savedClients[0].address');
   check("Built address includes street", builtAddress.includes("1234 Ocean Blvd"));
   check("Built address includes unit", builtAddress.includes("Suite 200"));
   check("Built address includes city", builtAddress.includes("Long Beach"));
@@ -466,8 +421,8 @@ async function testNewClientFlow() {
   win5.eval(`document.getElementById("userInput").value = "Skip"; sendMsg();`); // city
   win5.eval(`document.getElementById("userInput").value = "Skip"; sendMsg();`); // state
   win5.eval(`document.getElementById("userInput").value = "Skip"; sendMsg();`); // zip
-  check("After skipping city/state/zip, hands back to client flow at email step", win5.eval('newClientState.step') === "email");
-  const minimalAddress = win5.eval('newClientState.data.address');
+  check("After skipping city/state/zip, the client is saved", win5.eval('newClientState') === null);
+  const minimalAddress = win5.eval('savedClients[0].address');
   check("Minimal address still includes street even with everything else skipped", minimalAddress.includes("500 Main St"));
 
   // Test that "Skip" at the very first address question bypasses the entire guided flow
@@ -477,9 +432,9 @@ async function testNewClientFlow() {
   win6.eval('startNewClient()');
   win6.eval(`document.getElementById("userInput").value = "Test Person"; sendMsg();`);
   win6.eval(`document.getElementById("userInput").value = "Skip"; sendMsg();`);
-  check("Skipping at awaiting_address jumps straight to email (never launches guidedAddrState)", win6.eval('newClientState.step') === "email");
+  check("Skipping at awaiting_address saves the client", win6.eval('newClientState') === null);
   check("guidedAddrState never launched when address is skipped upfront", win6.eval('guidedAddrState') === null);
-  check("Address is blank when skipped at the very first address question", win6.eval('newClientState.data.address') === "");
+  check("Address is blank when skipped at the very first address question", win6.eval('savedClients[0].address') === "");
 
   // Test that resetChat clears any in-progress newClientState
   const dom3 = freshDom();
@@ -506,31 +461,9 @@ async function testPhoneFormatting() {
   check("Handles empty string without throwing", win.eval('formatPhone("")') === "");
   check("Handles null/undefined gracefully", win.eval('formatPhone(null)') === null);
 
-  // Integration: new-client flow formats phone before saving
-  win.eval('startNewClient()');
-  win.eval(`document.getElementById("userInput").value = "Carlos Mendez"; sendMsg();`);
-  win.eval(`document.getElementById("userInput").value = "Skip"; sendMsg();`); // street
-  win.eval(`document.getElementById("userInput").value = "test@example.com"; sendMsg();`); // email
-  win.eval(`document.getElementById("userInput").value = "5551234567"; sendMsg();`); // phone, raw digits
-  check("New-client flow formats phone in summary step data", win.eval('newClientState.data.phone') === "555-123-4567");
-  win.eval(`document.getElementById("userInput").value = "Looks good"; sendMsg();`);
-  const clients = JSON.parse(win.eval('JSON.stringify(savedClients)'));
-  const saved = clients.find(c => c.name === "Carlos Mendez");
-  check("Saved client record has formatted phone", saved && saved.phone === "555-123-4567");
-
-  // Integration: editing phone from summary also formats it
-  const dom2 = freshDom();
-  const win2 = dom2.window;
-  await wait(300);
-  win2.eval('startNewClient()');
-  win2.eval(`document.getElementById("userInput").value = "Test User"; sendMsg();`);
-  win2.eval(`document.getElementById("userInput").value = "Skip"; sendMsg();`);
-  win2.eval(`document.getElementById("userInput").value = "Skip"; sendMsg();`); // email
-  win2.eval(`document.getElementById("userInput").value = "5559998888"; sendMsg();`); // phone
-  win2.eval(`document.getElementById("userInput").value = "Fix something"; sendMsg();`);
-  win2.eval(`document.getElementById("userInput").value = "Phone"; sendMsg();`);
-  win2.eval(`document.getElementById("userInput").value = "5550001111"; sendMsg();`); // corrected phone, raw digits
-  check("Editing phone field from summary applies formatting", win2.eval('newClientState.data.phone') === "555-000-1111");
+  // Integration: the My Clients edit form formats the phone before saving
+  win.eval(`addClient({name:"Carlos Mendez"}); showManager(); editClient(0); document.getElementById("editClientPhone").value = "5551234567"; saveClientEdit(0);`);
+  check("Edited client record has formatted phone", win.eval('savedClients[0].phone') === "555-123-4567");
 
   // Integration: Settings contractor phone gets formatted
   const dom3 = freshDom();
@@ -556,13 +489,7 @@ async function testClientHandoffMessage() {
   win.eval(`document.getElementById("userInput").value = "No"; sendMsg();`); // no unit
   win.eval(`document.getElementById("userInput").value = "Long Beach"; sendMsg();`); // city
   win.eval(`document.getElementById("userInput").value = "California"; sendMsg();`); // state
-  win.eval(`document.getElementById("userInput").value = "90810"; sendMsg();`); // zip
-  win.eval(`document.getElementById("userInput").value = "andywhallon@yahoo.com"; sendMsg();`); // email
-  win.eval(`document.getElementById("userInput").value = "5628828632"; sendMsg();`); // phone
-  check("Reached summary step with all fields collected", win.eval('newClientState.step') === "summary");
-
-  // Confirm — this triggers the handoff to the AI
-  win.eval(`document.getElementById("userInput").value = "Looks good"; sendMsg();`);
+  win.eval(`document.getElementById("userInput").value = "90810"; sendMsg();`); // zip — this saves the client and hands off to the AI
   await wait(100);
 
   // Check what was actually pushed into messages[] for the AI to see (ignore network failure in test env)
@@ -577,13 +504,13 @@ async function testClientHandoffMessage() {
   // Visible chat bubble should stay clean (just the name), even though the AI sees the longer instruction
   const chatHtml = win.document.getElementById("chatBox").innerHTML;
   check("Visible chat bubble shows just the client name, not the internal instruction",
-    chatHtml.includes(">Andrew Whallon<") && !chatHtml.includes("App note:"));
+    chatHtml.includes("Andrew Whallon") && !chatHtml.includes("App note:"));
 
   // Confirm the client was actually saved with formatted phone before handoff
   const clients = JSON.parse(win.eval('JSON.stringify(savedClients)'));
   const saved = clients.find(c => c.name === "Andrew Whallon");
   check("Client was saved before handoff occurred", !!saved);
-  check("Saved client phone is formatted", saved && saved.phone === "562-882-8632");
+  check("Saved client has the full address", saved && saved.address === "1995 Canal Avenue, Long Beach California 90810");
 
   // Retry path: lastUserText should also carry the full handoff instruction, not just the bare name
   const retryText = win.eval('lastUserText');
@@ -606,8 +533,8 @@ async function testGenericJobAddressFlow() {
   check("Guided flow starts at street step", win.eval('guidedAddrState.step') === "street");
 
   const introHtml = win.document.getElementById("chatBox").innerHTML;
-  check("Intro message lists all 5 fields it will ask about",
-    introHtml.includes("Street address") && introHtml.includes("Unit") && introHtml.includes("City") && introHtml.includes("State") && introHtml.includes("Zip"));
+  check("Intro message says the whole address can be typed at once",
+    introHtml.includes("all of it at once") && introHtml.includes("123 Main St, Long Beach CA 90802"));
 
   // Walk through the full flow with a unit number, matching Adrian's real address structure
   win.eval(`document.getElementById("userInput").value = "1993 Canal Avenue"; sendMsg();`);
@@ -1285,16 +1212,9 @@ async function testJobPhotoPromptFlow() {
   const win = dom.window;
   await wait(300);
 
-  // The trigger phrase should show the job photo chips, mirroring the receipt photo trigger
+  // Job photos are asked for only once, on the photo screen after the interview
   win.eval(`smartChips("Got it. Want to add a photo of the job?")`);
-  const chipArea = win.document.getElementById("chipArea").innerHTML;
-  check("Job photo prompt phrase triggers showJobPhotoChips", chipArea.includes("Take photo") || chipArea.includes("Tomar foto"));
-  check("Job photo chips include a Skip option", chipArea.includes("Skip") || chipArea.includes("Omitir"));
-
-  // Confirm showJobPhotoChips sets up the correct click handler (triggers job-type photo capture)
-  win.eval(`showJobPhotoChips()`);
-  win.eval(`document.querySelector('#chipArea .chip.bw-chip').click()`);
-  check("Clicking 'Take photo' sets pendingPhotoChipMsg, same mechanism as receipts", win.eval('pendingPhotoChipMsg') === "📷 Photo added");
+  check("The interview no longer offers job photo buttons", win.document.getElementById("chipArea").innerHTML === "");
 
   // Simulate a job photo actually being captured via handlePhoto, and confirm it resumes
   // the conversation afterward — this was the actual missing piece (receipt photos already
@@ -1328,8 +1248,8 @@ async function testJobPhotoPromptFlow() {
 
   // Confirm the system prompt actually instructs the AI to ask about job photos after labor tasks
   const sysPrompt = win.eval('getSystemPrompt()');
-  check("System prompt instructs the AI to ask about a job photo after collecting labor tasks",
-    sysPrompt.includes("Want to add a photo of the job"));
+  check("System prompt tells the AI never to ask about job photos",
+    !sysPrompt.includes("Want to add a photo of the job") && sysPrompt.includes("Never ask about or offer job photos"));
 }
 
 async function testRetroactiveContractorPhoneFormatting() {
@@ -1536,22 +1456,19 @@ async function testMidConversationSaveAndResume() {
   win6.eval(`onboardingStage = "lang"; showWelcomeMessage();`);
   check("Bug fix: input is hidden on stage 1 (conversation language)",
     win6.document.querySelector(".input-row").classList.contains("hidden"));
-  win6.eval(`handleNextStep()`);
-  check("Bug fix: tapping Next Step on stage 1 shows a helpful message instead of doing nothing",
-    win6.document.getElementById("chatBox").innerHTML.includes("Tap Español or English"));
+  const hidden6 = (id) => { for (let e = win6.document.getElementById(id); e; e = e.parentElement) if (win6.getComputedStyle(e).display === "none") return true; return false; };
+  check("Next Step is hidden on stage 1", hidden6("nextBtn"));
 
   win6.eval(`onboardingStage = "invoiceLang"; showWelcomeMessage();`);
   check("Bug fix: input is hidden on stage 2 (invoice language)",
     win6.document.querySelector(".input-row").classList.contains("hidden"));
-  win6.eval(`handleNextStep()`);
-  check("Bug fix: tapping Next Step on stage 2 also shows the helpful message",
-    (win6.document.getElementById("chatBox").innerHTML.match(/Tap Español or English/g) || []).length === 2);
+  check("Next Step is hidden on stage 2", hidden6("nextBtn"));
 
   // Confirm this interception does NOT leak into normal (non-onboarding) use of Next Step
   win6.eval(`contractorInfo = {firstName:"Test", lastName:"User", businessName:"", address:"", phone:"", mode:"bplw"}; onboardingStage = "done"; resetChat();`);
   win6.eval(`document.getElementById("userInput").value = "hello"; handleNextStep();`);
-  check("Bug fix: normal Next Step usage (returning user, real text) is unaffected by the onboarding interception",
-    !win6.document.getElementById("chatBox").innerHTML.includes("Tap Español or English,Tap Español or English,Tap Español or English"));
+  check("Next Step is back, and works, once setup is finished",
+    !hidden6("nextBtn") && win6.document.getElementById("chatBox").innerHTML.includes("choose an invoice type first"));
 }
 
 async function testIndexedDBPhotoStorage() {
@@ -1848,8 +1765,8 @@ async function testAiConversationRespondsInSelectedLanguage() {
   // confirm the literal instructed Spanish phrase matches what showJobPhotoChips/showReceiptPhotoChips listen for
   winEs.eval(`invoiceType = "both";`);
   const sysPromptEsBoth = winEs.eval('getSystemPrompt()');
-  check("Spanish prompt's job-photo instruction matches the showJobPhotoChips trigger phrase",
-    sysPromptEsBoth.toLowerCase().includes("agregar una foto del trabajo"));
+  check("Spanish prompt no longer asks for a job photo",
+    !sysPromptEsBoth.toLowerCase().includes("agregar una foto del trabajo"));
   check("Spanish prompt's receipt-photo instruction matches the showReceiptPhotoChips trigger phrase",
     sysPromptEsBoth.toLowerCase().includes("agregar una foto de este recibo"));
   check("Spanish prompt's materials-purchase question matches the yes/no trigger phrase",
@@ -2017,17 +1934,18 @@ async function testFirstTimeWelcomeAndOnboarding() {
     stage3Html.includes("My Info"));
   check("Stage 3 does NOT show the normal 'What type of invoice' greeting yet",
     !stage3Html.includes("What type of invoice do you need"));
-  check("Stage 3 shows no chips at all (the nav link itself is the call to action)",
-    win.document.getElementById("chipArea").innerHTML === "");
-  check("The My Info nav link IS highlighted at stage 3",
-    win.document.getElementById("navSettings").classList.contains("attn-highlight"));
+  check("Stage 3 shows one large My Info button where the text box was",
+    win.document.querySelectorAll("#chipArea > *").length === 1 && win.document.getElementById("setupMyInfoBtn").textContent === "My Info" && stage3Html.includes("below to get started"));
+  check("Nothing pulses at the top any more",
+    !win.document.getElementById("navSettings").classList.contains("attn-highlight") && !win.document.querySelector("style").textContent.includes("attnPulse"));
+  win.eval(`handleNextStep()`);
+  check("Even a stray Next Step can't bring the text box back", win.getComputedStyle(win.document.querySelector(".input-row")).display === "none");
   check("The text input is hidden at stage 3 (nothing to type — tapping My Info is the only action)",
     win.document.querySelector(".input-row").classList.contains("hidden"));
 
-  // Clicking the My Info nav link should open Settings and clear its highlight
-  win.eval(`document.getElementById("navSettings").click()`);
+  // The large My Info button opens Settings
+  win.document.getElementById("setupMyInfoBtn").click();
   check("Clicking My Info opens the Settings panel", win.document.getElementById("settingsPanel").style.display === "block");
-  check("Clicking My Info clears its own highlight", !win.document.getElementById("navSettings").classList.contains("attn-highlight"));
 
   // Filling in info and saving should return to the normal chat flow automatically
   win.document.getElementById("setFirstName").value = "Maria";
@@ -2811,28 +2729,29 @@ async function testBackButtonFromSettingsDuringOnboarding() {
   win.eval(`setInvoiceLang('en')`);
   await wait(100);
   check("Onboarding reaches the final 'done' stage with My Info highlighted", win.eval('onboardingStage') === "done");
-  check("The My Info nav link is highlighted before tapping it",
-    win.document.getElementById("navSettings").classList.contains("attn-highlight"));
+  check("The My Info button is there before tapping it", !!win.document.getElementById("setupMyInfoBtn"));
 
   // Tap My Info — this opens Settings and (per the original bug class) used to permanently
   // lose the call-to-action if the user backed out without saving
   win.eval(`document.getElementById("navSettings").click()`);
   check("Tapping My Info opens the Settings panel", win.document.getElementById("settingsPanel").style.display === "block");
-  check("The My Info highlight clears once tapped (now inside Settings)",
-    !win.document.getElementById("navSettings").classList.contains("attn-highlight"));
 
   // Tap Back WITHOUT saving — this is the exact scenario Adrian reported
   win.eval(`hideSettings()`);
   check("Tapping Back closes the Settings panel", win.document.getElementById("settingsPanel").style.display !== "block");
   check("Tapping Back returns to the main panel", win.document.getElementById("mainPanel").style.display === "block");
-  check("CRITICAL: the My Info highlight is restored after backing out without saving — there must be a clear way back in",
-    win.document.getElementById("navSettings").classList.contains("attn-highlight"));
+  check("CRITICAL: the My Info button is still there after backing out without saving — there must be a clear way back in",
+    !!win.document.getElementById("setupMyInfoBtn"));
+  win.eval(`showManager(); startNewClientFromManager()`);
+  check("Adding a client during setup still shows the text box", win.getComputedStyle(win.document.querySelector(".input-row")).display !== "none");
+  win.eval(`showManager(); hideManager()`);
+  check("Leaving My Clients during setup comes back to the My Info button", !!win.document.getElementById("setupMyInfoBtn"));
   check("Still a first-time user after backing out without saving (no info was actually entered)",
     win.eval('isFirstTimeUser()') === true);
 
   // Tapping My Info again should correctly re-open Settings
-  win.eval(`document.getElementById("navSettings").click()`);
-  check("Tapping the re-highlighted My Info link successfully re-opens Settings",
+  win.document.getElementById("setupMyInfoBtn").click();
+  check("Tapping the My Info button again successfully re-opens Settings",
     win.document.getElementById("settingsPanel").style.display === "block");
 
   // This time, actually fill in info and save — confirm the whole flow still completes correctly
@@ -2857,36 +2776,8 @@ async function testBackButtonFromSettingsDuringOnboarding() {
   await wait(300);
   win2.eval(`showSettings()`);
   win2.eval(`hideSettings()`);
-  check("For a RETURNING user (not onboarding), backing out of Settings does NOT incorrectly highlight My Info",
-    !win2.document.getElementById("navSettings").classList.contains("attn-highlight"));
-}
-
-async function testHighlightPulseColorIsYellow() {
-  console.log("\n=== TEST SUITE 46: Highlight Pulse Color Changed to Bright Yellow (regression for Andy's reported visibility concern) ===");
-  const dom = freshDom();
-  const win = dom.window;
-  await wait(300);
-
-  const styleBlock = win.document.querySelector("style").textContent;
-  const keyframesMatch = styleBlock.match(/@keyframes attnPulse\{([^]*?)\}\s*\.lang-btn/) || styleBlock.match(/@keyframes attnPulse\{([^]*?)\n\}/);
-  check("The attnPulse keyframes animation exists", !!keyframesMatch);
-  if (keyframesMatch) {
-    const keyframesBody = keyframesMatch[1];
-    check("Pulse color is NOT the old green (rgba(29,158,117,...))", !keyframesBody.includes("29,158,117"));
-    check("Pulse color uses a yellow/gold RGB value (250,204,21 — Tailwind's 'yellow-400')",
-      keyframesBody.includes("250,204,21"));
-  }
-
-  // The nav button highlight variant must also exist and be visually distinct
-  check(".nav-btn.attn-highlight CSS rule exists for the My Info link highlight",
-    styleBlock.includes(".nav-btn.attn-highlight"));
-  const navBtnRuleMatch = styleBlock.match(/\.nav-btn\.attn-highlight\{([^}]*)\}/);
-  check("The nav-btn highlight makes the text bold for visibility",
-    !!navBtnRuleMatch && navBtnRuleMatch[1].includes("font-weight:700"));
-
-  win.eval(`highlightMyInfoNavLink()`);
-  check("My Info nav link highlight uses the shared attn-highlight class",
-    win.document.getElementById("navSettings").classList.contains("attn-highlight"));
+  check("For a RETURNING user (not onboarding), backing out of Settings does NOT show the setup button",
+    !win2.document.getElementById("setupMyInfoBtn"));
 }
 
 async function testNavLinkTextDoesNotWrap() {
@@ -2976,35 +2867,6 @@ async function testNavButtonsHaveDistinctColors() {
   // Uncompleted must keep its pre-existing orange color specifically (not change identity)
   check("Uncompleted button specifically keeps the 'orange' color class",
     win.document.getElementById("navUncompleted").classList.contains("orange"));
-}
-
-async function testHighlightTakesPrecedenceOverButtonColor() {
-  console.log("\n=== TEST SUITE 50: Onboarding Highlight Takes Precedence Over Button's Own Color (CSS specificity regression) ===");
-  const dom = freshDom();
-  const win = dom.window;
-  await wait(300);
-
-  // The attn-highlight rule must be declared AFTER all individual color rules in the stylesheet,
-  // so it wins any CSS specificity tie and the yellow pulse is always visible during onboarding,
-  // regardless of which button (and therefore which color) is being highlighted.
-  const styleBlock = win.document.querySelector("style").textContent;
-  const highlightIndex = styleBlock.indexOf(".nav-btn.attn-highlight");
-  const colorIndices = ["orange","blue","purple","teal","pink"].map(c => styleBlock.indexOf(`.nav-btn.${c}{`));
-  check(".nav-btn.attn-highlight CSS rule exists", highlightIndex !== -1);
-  check("The attn-highlight rule appears AFTER every individual nav-btn color rule in the stylesheet (wins specificity ties)",
-    colorIndices.every(idx => idx !== -1 && idx < highlightIndex),
-    `highlight at ${highlightIndex}, colors at ${JSON.stringify(colorIndices)}`);
-
-  // Functional check: My Info has a color (blue) AND, during onboarding, the highlight class —
-  // confirm the element actually carries both classes simultaneously without one being removed
-  win.eval(`setLang('en')`);
-  win.eval(`setInvoiceLang('en')`);
-  await wait(100);
-  const myInfoBtn = win.document.getElementById("navSettings");
-  check("My Info button retains its 'blue' color class even while highlighted during onboarding",
-    myInfoBtn.classList.contains("blue"));
-  check("My Info button also carries 'attn-highlight' at the same time (both classes coexist)",
-    myInfoBtn.classList.contains("attn-highlight"));
 }
 
 async function testSettingsSaveAndBackButtonsGroupedTogether() {
@@ -3318,12 +3180,9 @@ async function testAddNewClientFromManagerPanel() {
   check("The flow asks for the client's name first, same as the existing mid-invoice flow",
     firstQuestionHtml.toLowerCase().includes("name") || firstQuestionHtml.toLowerCase().includes("nombre"));
 
-  // Walk through the full flow: name, address, email, phone, confirm
+  // Walk through the full flow: name, then the address question
   win.eval(`document.getElementById("userInput").value = "Maria Lopez"; sendMsg();`);
-  win.eval(`document.getElementById("userInput").value = "Skip"; sendMsg();`); // address
-  win.eval(`document.getElementById("userInput").value = "Skip"; sendMsg();`); // email
-  win.eval(`document.getElementById("userInput").value = "Skip"; sendMsg();`); // phone
-  win.eval(`document.getElementById("userInput").value = "Looks good"; sendMsg();`); // confirm
+  win.eval(`document.getElementById("userInput").value = "No"; sendMsg();`); // address
 
   check("The client is actually saved to savedClients after completing the flow",
     win.eval('savedClients.some(c => c.name === "Maria Lopez")'));
@@ -3553,13 +3412,14 @@ async function testInvoiceNumbersCanBeCorrected() {
   check("A draft under way shows 10002", h.preview().includes("#10002"));
 
   h.ev(`showHistory(); viewHistoryInvoice(0)`);
-  h.button("Change Invoice Number").click();
+  const openNumber = () => { h.button("Something needs correcting").click(); h.button("Invoice Number").click(); };
+  openNumber();
   check("The editor starts with the current number", h.doc.getElementById("editNumberInput").value === "10001");
   set("editNumberInput", "abc"); h.button("Save Changes").click();
   check("Letters are refused", alerts.length === 1 && hist()[0].invNum === 10001);
-  h.button("Do Not Save").click();
+  h.button("Do Not Save").click(); h.button("Cancel").click();
   check("Back without saving returns to the invoice, unchanged", h.preview().includes("#10001") && h.ev("laborNum") === 10002);
-  h.button("Change Invoice Number").click();
+  openNumber();
   set("editNumberInput", "10,023"); h.button("Save Changes").click();
   check("10001 becomes 10023, typed with a comma", h.preview().includes("#10023") && hist()[0].invNum === 10023 && hist()[0].invoiceData.assignedInvNum === 10023);
   check("History has one copy, none under the old number", hist().length === 1);
@@ -3577,10 +3437,9 @@ async function testInvoiceNumbersCanBeCorrected() {
   set("editNumberInput", "10030"); h.button("Save Changes").click();
   await h.ev(`generatePDF("labor", null)`);
   check("A draft can be given its own number before its PDF", hist()[0].invNum === 10030 && h.ev("laborNum") === 10031);
-  h.ev(`saveForLater()`);
   h.button("Something needs correcting").click(); h.button("Invoice Number").click();
   set("editNumberInput", "10024"); h.button("Save Changes").click();
-  check("Changing it after the PDF changes History and Uncompleted too", hist().length === 2 && hist()[0].invNum === 10024 && JSON.parse(ls("alfonso_incomplete"))[0].invoiceData.assignedInvNum === 10024);
+  check("Changing it after the PDF changes History too", hist().length === 2 && hist()[0].invNum === 10024 && hist()[0].invoiceData.assignedInvNum === 10024);
   check("Lowering an invoice's number doesn't move the counter back", h.ev("laborNum") === 10031);
 
   // My Info
@@ -3619,6 +3478,226 @@ async function testNoDuplicateInvoiceNumbers() {
   const r = batchBDom("bplw", { alfonso_history: JSON.stringify(hist()), laborNum: "10001" });
   await wait(150);
   check("A counter that restarted never reuses a number in History", r.ev(`nextInvoiceNumber("labor")`) === 10003);
+}
+
+async function testTypedClientsAreRemembered() {
+  console.log("\n=== TEST SUITE 69: C1 — typed customers and addresses are remembered, without duplicates ===");
+  const h = batchBDom("generic");
+  await wait(150);
+  const ls = (k) => JSON.parse(h.win.localStorage.getItem(k) || "[]");
+  const WHO = "Who is this invoice for?", WHERE = "What's the job address?";
+  const start = async () => { h.ev(`resetChat()`); h.replies = []; h.replies.push(WHO, WHERE, "What was the first task and price?"); await h.tap("Labor Only"); };
+  await start();
+  await h.say("It's for maria lopez.");
+  check("A typed new name asks about the address, with Yes and No", h.chat().includes("add their address now?") && h.chips().join().includes("No") && h.chips().length >= 1);
+  await h.tap("No");
+  check("Typed name is saved, capitalized, without the extra words", ls("alfonso_clients").map(c => c.name).join() === "Maria Lopez" && h.ev("currentOrderedBy") === "Maria Lopez");
+  await h.say("123 Main St, Long Beach CA 90802"); await h.tap("No");
+  check("Job address saved under her name, and the app says so", ls("addresses_maria_lopez").map(a => a.full).join() === "123 Main St, Long Beach CA 90802" && h.chat().includes("I'll remember it for next time"));
+  check("The AI is told the name and address are done", h.requests[h.requests.length - 1].messages.filter(m => m.content.includes("do NOT ask")).length === 2);
+
+  await start();
+  check("Next time she is a button", !!h.chip("Maria Lopez"));
+  await h.say("MARÍA  LÓPEZ");
+  check("Accents, capitals and spaces don't create a duplicate", ls("alfonso_clients").length === 1 && h.ev("currentOrderedBy") === "Maria Lopez");
+  check("Her job address is a button too", !!h.chip("123 Main St"));
+  await h.say("123 main st");
+  check("Typing a saved address uses it", h.requests[h.requests.length - 1].messages.slice(-1)[0].content.includes("123 Main St, Long Beach CA 90802") && ls("addresses_maria_lopez").length === 1);
+
+  await start();
+  await h.say("Maria");
+  check("A partial name asks whether it's her", h.chat().includes("Is this Maria Lopez?") && !!h.chip("No, new client: Maria"));
+  await h.tap("Yes, Maria Lopez");
+  check("Yes uses the saved client", h.ev("currentOrderedBy") === "Maria Lopez" && ls("alfonso_clients").length === 1);
+  await start();
+  await h.say("Maria"); await h.press("backBtn");
+  check("Back from that question shows the client buttons again", !!h.chip("Maria Lopez") && !!h.chip("+ New client") && h.ev("newClientState") === null);
+  await h.say("Maria"); await h.tap("No, new client"); await h.say("no");
+  check("No creates a separate client", ls("alfonso_clients").map(c => c.name).join() === "Maria Lopez,Maria");
+  await start();
+  await h.say("can you explain what you mean?");
+  check("A question is not saved as a name", ls("alfonso_clients").length === 2);
+
+  // Declining, or answering with the address itself
+  await start();
+  await h.say("Bob Smith"); await h.say("55 Oak Ave, Torrance CA 90501"); await h.tap("No");
+  check("Typing the address instead of Yes works", ls("alfonso_clients")[2].address === "55 Oak Ave, Torrance CA 90501");
+
+  // Anything the app didn't catch is saved when the interview finishes
+  const fin = (o, by) => h.ev(`resetChat(); invoiceType="labor"; currentOrderedBy=${JSON.stringify(by || "")}; invoiceData=${JSON.stringify(batchBInvoice(o))}; finalizeInvoiceData(invoiceData)`);
+  fin({ bill_to_name: "Rosa Diaz", bill_to_address: "Not provided", bill_to_email: "[EMAIL]", bill_to_phone: "3105551234", ordered_by: "", job_address: "9 Elm St, Carson CA 90745" });
+  check("Safety net: client saved from the finished interview, placeholders blanked", JSON.stringify(ls("alfonso_clients")[3]) === JSON.stringify({ name: "Rosa Diaz", address: "", email: "", phone: "310-555-1234" }) && h.ev("invoiceData.bill_to_address") === "");
+  check("Safety net: job address saved too", ls("addresses_rosa_diaz").length === 1);
+  fin({ bill_to_name: "rosa diaz", bill_to_address: "", ordered_by: "", job_address: "9 ELM ST, Carson, CA 90745" });
+  check("Again: no duplicate client or address", ls("alfonso_clients").length === 4 && ls("addresses_rosa_diaz").length === 1);
+  fin({ bill_to_name: "Bob", bill_to_address: "", ordered_by: "", job_address: "1 A St, Carson CA 90745" }, "Bob Smith");
+  check("If the AI shortens the chosen name, the saved client is still used", ls("alfonso_clients").length === 4 && h.ev("invoiceData.bill_to_name") === "Bob Smith" && h.ev("invoiceData.bill_to_address") === "55 Oak Ave, Torrance CA 90501");
+
+  // BPLW
+  const b = batchBDom("bplw");
+  await wait(150);
+  b.replies.push("BPLW Management or different client?", WHO, "Which address was the job at?", "What was the first task and price?");
+  await b.tap("Labor Only"); await b.tap("Different client"); await b.say("Tom Hill"); await b.tap("No");
+  await b.say("77 Pine Ave, Long Beach CA 90802"); await b.say("sin unidad");
+  check("BPLW mode: a typed outside client and address are saved", JSON.parse(b.win.localStorage.getItem("alfonso_clients"))[0].name === "Tom Hill" && JSON.parse(b.win.localStorage.getItem("addresses_tom_hill")).length === 1);
+  b.ev(`resetChat(); invoiceType="labor"; invoiceData=${JSON.stringify(batchBInvoice())}; finalizeInvoiceData(invoiceData)`);
+  check("BPLW Management never becomes a client, and a built-in address isn't saved twice", JSON.parse(b.win.localStorage.getItem("alfonso_clients")).length === 1 && b.win.localStorage.getItem("addresses_andrew_whallon") === null);
+  b.ev(`resetChat()`); b.replies.push("BPLW Management or different client?", "Which address was the job at?");
+  await b.tap("Labor Only"); await b.say("Andrew");
+  check("BPLW mode: a typed partner name shows his addresses", !!b.chip("1952 Caspian Ave"));
+}
+
+async function testClientEditing() {
+  console.log("\n=== TEST SUITE 70: C1 — Edit in My Clients, and the client's address on the invoice ===");
+  const h = batchBDom("generic", {
+    alfonso_clients: JSON.stringify([{ name: "Maria Lopez", address: "", email: "", phone: "" }, { name: "Bob", address: "", email: "", phone: "" }]),
+    addresses_maria_lopez: JSON.stringify([{ id: "1", display: "1 A St", full: "1 A St, Carson CA 90745" }]) });
+  await wait(150);
+  const alerts = []; h.win.alert = (m) => alerts.push(m);
+  const clients = () => JSON.parse(h.win.localStorage.getItem("alfonso_clients"));
+  const set = (id, v) => { h.doc.getElementById(id).value = v; };
+  h.ev(`showManager()`);
+  check("Each client has Edit, and a missing address is pointed out", h.doc.querySelectorAll("#clientList .client-row button").length === 4 && h.doc.getElementById("clientList").textContent.includes("No address yet"));
+  h.ev(`editClient(0)`); set("editClientAddress", "5 B St"); await h.press("cancelClientBtn");
+  check("Back, Do Not Save keeps the old details", clients()[0].address === "" && h.shown("btnAddNewClient"));
+  h.ev(`editClient(0)`); set("editClientName", "BOB"); await h.press("saveClientBtn");
+  check("Renaming to another client's name is refused", alerts.length === 1 && clients()[0].name === "Maria Lopez");
+  set("editClientName", ""); await h.press("saveClientBtn");
+  check("A blank name is refused", alerts.length === 2);
+  set("editClientName", 'Maria "M" Garcia'); set("editClientAddress", "5 B St, Carson CA 90745"); set("editClientEmail", "m@x.com"); set("editClientPhone", "3105551234"); await h.press("saveClientBtn");
+  check("Edits are saved", JSON.stringify(clients()[0]) === JSON.stringify({ name: 'Maria "M" Garcia', address: "5 B St, Carson CA 90745", email: "m@x.com", phone: "310-555-1234" }));
+  check("Her job addresses follow the new name", h.ev(`getClientAddresses('Maria "M" Garcia').length`) === 1 && h.win.localStorage.getItem("addresses_maria_lopez") === null);
+
+  h.ev(`hideManager(); resetChat(); invoiceType="labor"; invoiceData=${JSON.stringify(batchBInvoice({ bill_to_name: "Bob", bill_to_address: "", bill_to_email: "", ordered_by: "" }))}; setInvoiceDates(invoiceData); showInvoicePreview(invoiceData)`);
+  check("With no address the invoice shows just the name", h.preview().includes("<strong>Bob</strong></div>"));
+  const texts = capturePdfText(h.win);
+  await h.ev(`buildPDF("labor", null)`);
+  check("The PDF has no 'undefined' or blank address line", texts.includes("Bob") && !texts.some(x => x.includes("undefined") || x === ""));
+  h.button("Something needs correcting").click(); h.button("Client's Address").click();
+  set("editFieldInput", "8 C St, Carson CA 90745"); h.button("Save Changes").click();
+  check("Adding the address on the invoice also saves it to My Clients", h.preview().includes("8 C St") && clients()[1].address === "8 C St, Carson CA 90745");
+}
+
+async function testTypedAddresses() {
+  console.log("\n=== TEST SUITE 71: C4 — full addresses and 'no unit' ===");
+  const h = batchBDom("generic");
+  await wait(150);
+  h.ev(`addAIMsg("Address saved: 1 A St, Long Beach CA 90802. Next: 1. One 2. Two")`);
+  const br = h.doc.getElementById("chatBox").lastElementChild.innerHTML;
+  check("A zip code before a period isn't treated as a numbered list", br.includes("CA 90802.") && /1\. One\s*(<br>|\n)\s*2\. Two/.test(br), br);
+  // [typed address, answers to what is still asked, expected result]
+  const cases = [
+    ["123 Main St, Long Beach CA 90802", ["no unit"], "123 Main St, Long Beach CA 90802"],
+    ["123 Main St, Long Beach, CA 90802", ["sin unidad"], "123 Main St, Long Beach CA 90802"],
+    ["123 Main St Long Beach CA 90802", ["ninguno"], "123 Main St, Long Beach CA 90802"],
+    ["123 Main St no unit, Long Beach CA 90802", [], "123 Main St, Long Beach CA 90802"],
+    ["123 Main St Unit 5, Long Beach CA 90802", [], "123 Main St Unit 5, Long Beach CA 90802"],
+    ["123 Main St Apt 4b Long Beach California 90802", [], "123 Main St Apt 4b, Long Beach California 90802"],
+    ["123 Main St #7, Long Beach, ca, 90802", [], "123 Main St Unit 7, Long Beach CA 90802"],
+    ["123 Main St, Long Beach", ["there's no unit", "CA 90802"], "123 Main St, Long Beach CA 90802"],
+    ["123 Main St", ["none", "Long Beach CA 90802"], "123 Main St, Long Beach CA 90802"],
+    ["123 Main St", ["unit 5", "Long Beach", "CA", "90802"], "123 Main St Unit 5, Long Beach CA 90802"],
+    ["123 Main St", ["Yes", "5", "Long Beach", "California", "90802"], "123 Main St Unit 5, Long Beach California 90802"],
+    ["12 Oak Ct", ["no tiene unidad", "Carson", "CA", "90745"], "12 Oak Ct, Carson CA 90745"],
+    ["500 Washington", ["No", "Carson", "CA", "90745"], "500 Washington, Carson CA 90745"],
+    ["100 St Louis Ave, Long Beach CA 90802", ["No"], "100 St Louis Ave, Long Beach CA 90802"],
+    ["200 Unity Way, New York NY 10001", ["No"], "200 Unity Way, New York NY 10001"],
+    ["10001 Caspian Ave", ["No", "New York", "NY", "10001"], "10001 Caspian Ave, New York NY 10001"],
+    ["PO Box 9395, Long Beach CA 90810", [], "PO Box 9395, Long Beach CA 90810"],
+    ["1500 N Broadway Suite 200, Santa Ana, CA 92706-1234, USA", [], "1500 N Broadway Suite 200, Santa Ana CA 92706-1234"],
+  ];
+  cases.forEach(([typed, answers, want]) => {
+    h.ev(`got = null; completeGuidedAddress = (p, m, full) => { got = full; }; startGuidedAddress("job", {})`.replace("got = null", "window.got = null").replace("{ got", "{ window.got"));
+    h.ev(`handleGuidedAddressInput(${JSON.stringify(typed)})`);
+    let asked = 0;
+    answers.forEach(a => { if (h.ev("guidedAddrState")) { asked++; h.ev(`handleGuidedAddressInput(${JSON.stringify(a)})`); } });
+    check(`"${typed}" + ${JSON.stringify(answers)}`, h.win.got === want && asked === answers.length && h.ev("guidedAddrState") === null, `got ${h.win.got}, step ${h.ev("guidedAddrState&&guidedAddrState.step")}`);
+  });
+}
+
+async function testPhoneDateGivenToAI() {
+  console.log("\n=== TEST SUITE 72: C5 — the AI knows today's date ===");
+  const h = batchBDom("bplw");
+  await wait(150);
+  const back = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return d; };
+  const long = (d, l) => d.toLocaleDateString(l, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  const mdy = (d) => `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`;
+  h.replies.push("BPLW Management or different client?");
+  await h.tap("Labor Only");
+  const sys = h.requests[0].system;
+  check("Every message carries the phone's date and the last 14 days", sys.includes("TODAY'S DATE: " + long(back(0), "en-US")) && sys.includes(long(back(1), "en-US")) && sys.includes(long(back(14), "en-US")));
+  check("The AI must repeat the full date", sys.includes("repeating the full date with weekday and year"));
+  h.ev(`setLang("es")`);
+  check("Dates are in Spanish for Spanish users", h.ev("getSystemPrompt()").includes(long(back(1), "es-US")));
+  h.ev(`setLang("en")`);
+  const rel = (x) => h.ev(`resolveRelativeDate(${JSON.stringify(x)})`);
+  check("Backup: yesterday, ayer, hoy, anteayer", rel("yesterday") === mdy(back(1)) && rel("Ayer") === mdy(back(1)) && rel("hoy") === mdy(back(0)) && rel("anteayer") === mdy(back(2)));
+  const fri = back(((new Date().getDay() - 5 + 7) % 7) || 7);
+  check("Backup: last Friday / el viernes pasado", rel("last Friday") === mdy(fri) && rel("el viernes pasado") === mdy(fri) && rel("viernes") === mdy(fri));
+  check("Backup leaves real dates and unknown words alone", rel("June 5, 2026") === "June 5, 2026" && rel("last week") === "last week" && rel("") === "");
+  h.replies = ["Does everything look correct?", JSON.stringify(batchBInvoice({ date: "yesterday" }))];
+  h.ev(`resetChat()`); await h.tap("Labor Only"); await h.tap("Everything's correct"); await h.press("nextBtn"); await h.press("nextBtn");
+  const wd = back(1).toLocaleDateString("en-US", { weekday: "long" });
+  check("'yesterday' never reaches the invoice; the draft shows weekday and full date", h.preview().includes(`${wd}, ${mdy(back(1))}`) && !h.preview().includes("yesterday"));
+  check("A date with a weekday in front is understood", h.ev(`formatDisplayDate("Friday, December 25, 2026")`) === "12/25/2026" && h.ev(`formatDisplayDate("viernes, 25 de diciembre de 2026")`) === "12/25/2026");
+}
+
+async function testFinishedInvoicesOnlyInHistory() {
+  console.log("\n=== TEST SUITE 73: C9 — finished invoices live only in History ===");
+  const h = batchBDom("bplw");
+  await wait(150);
+  const hist = () => JSON.parse(h.win.localStorage.getItem("alfonso_history") || "[]"), inc = () => JSON.parse(h.win.localStorage.getItem("alfonso_incomplete") || "[]");
+  const set = (id, v) => { h.doc.getElementById(id).value = v; };
+  const make = (over) => h.ev(`resetChat(); invoiceType = "labor"; invoiceData = ${JSON.stringify(batchBInvoice(over))}; setInvoiceDates(invoiceData); showInvoicePreview(invoiceData);`);
+  make(); h.button("Save Invoice").click();
+  check("Unfinished: Save Invoice puts it in Uncompleted", inc().length === 1 && hist().length === 0);
+  await h.ev(`generatePDF("labor", null)`);
+  check("Once its PDF is made it moves to History", inc().length === 0 && hist().length === 1);
+  check("Save Invoice is replaced by Finished", !h.button("Save Invoice") && !!h.button("Finished"));
+  h.ev(`saveForLater()`);
+  check("Saving a finished invoice never puts it back in Uncompleted", inc().length === 0 && hist().length === 1);
+  h.button("Something needs correcting").click(); h.button("Notes").click(); set("editFieldInput", "Fixed"); h.button("Save Changes").click();
+  check("A correction goes straight into History", hist().length === 1 && hist()[0].invoiceData.notes === "Fixed" && h.chat().includes("Correction saved in History"));
+  await h.press("backBtn"); await h.press("backBtn"); await h.press("midSaveBtn");
+  check("Save and Finish Later on a finished invoice keeps it in History only", inc().length === 0 && hist().length === 1 && h.chat().includes("marked Finished"));
+
+  // Correct it from History, with another draft under way
+  make({ job_address: "9 Oak St" });
+  await h.press("navHistory");
+  check("History marks it Finished", h.doc.getElementById("historyList").textContent.includes("✓ Finished"));
+  h.ev(`viewHistoryInvoice(0)`);
+  h.button("Something needs correcting").click(); h.button("Job Address").click(); set("editFieldInput", "1 New St"); h.button("Save Changes").click();
+  check("Correcting from History keeps the number and one copy", hist().length === 1 && hist()[0].invNum === 10001 && hist()[0].invoiceData.job_address === "1 New St" && h.preview().includes("#10001"));
+  await h.ev(`shareInvoicePDF("labor", 10001)`);
+  check("Sharing it again adds no copy", hist().length === 1 && h.ev("laborNum") === 10002);
+  h.button("Something needs correcting").click(); h.button("Invoice Date").click(); set("editFieldInput", "12/1/2026"); h.button("Save Changes").click();
+  check("Correcting again after sharing still works", hist()[0].invoiceData.invoice_date === "12/1/2026");
+  h.ev(`closeHistoryView()`);
+  check("The draft under way is untouched", h.preview().includes("9 Oak St") && !!h.button("Save Invoice") && h.ev("invoiceData.job_address") === "9 Oak St");
+
+  // Old History entry with only "date"
+  const old = { type: "labor", invNum: 10001, invoiceData: batchBInvoice({ assignedInvNum: 10001 }), receipts: [], jobPhotos: [], created_at: "2026-06-05T00:00:00Z" };
+  const differs = batchBInvoice({ assignedInvNum: 10001, notes: "newer edit" }), other = batchBInvoice({ assignedInvNum: 10001, job_address: "Other job" });
+  const r = batchBDom("bplw", { laborNum: "10002", alfonso_history: JSON.stringify([old]),
+    alfonso_incomplete: JSON.stringify([old.invoiceData, differs, other].map(d => ({ invoiceData: d, invoiceType: "labor", receipts: [], jobPhotos: [], job_address: d.job_address }))) });
+  await wait(150);
+  check("On opening, an exact copy leaves Uncompleted; anything different is kept", r.ev("incompleteInvoices.map(e => e.invoiceData.notes || e.invoiceData.job_address).join()") === "newer edit,Other job");
+  r.ev(`viewHistoryInvoice(0)`); r.button("Something needs correcting").click(); r.button("Notes").click(); r.doc.getElementById("editFieldInput").value = "x"; r.button("Save Changes").click();
+  check("Correcting an old invoice keeps its invoice date and invents no completion date", r.ev("invoiceHistory[0].invoiceData.invoice_date") === "June 5, 2026" && !r.preview().includes("Job Completed"));
+  r.ev(`closeHistoryView(); continueIncomplete(1)`);
+  await r.ev(`generatePDF("labor", null)`);
+  check("A different job that shared the old number gets its own and overwrites nothing", r.ev("invoiceHistory.map(x => x.invNum + x.invoiceData.job_address.slice(0, 5)).join()") === "10002Other,100011952 ");
+}
+
+async function testPromptTabNames() {
+  console.log("\n=== TEST SUITE 74: C6, C7 — what the AI is told ===");
+  ["bplw", "generic"].forEach(mode => {
+    const h = batchBDom(mode, { alfonso_clients: JSON.stringify([{ name: "Bob", address: "", email: "", phone: "" }]) });
+    const en = h.ev(`lang = "en"; invoiceType = "both"; getSystemPrompt()`), es = h.ev(`lang = "es"; getSystemPrompt()`);
+    check(`${mode}: the tab is "My Clients" / "Mis Clientes"`, en.includes('"My Clients" tab') && es.includes('"Mis Clientes" tab') && !(en + es).includes('"Clients" tab') && !es.includes('"My Clients"'));
+    check(`${mode}: no job photo question; the receipt photo question stays`, !en.includes("photo of the job") && !es.includes("foto del trabajo") && en.includes("photo of this receipt"));
+    check(`${mode}: never asks for the client's address, email or phone`, en.includes("Never ask for a client's address, email or phone"));
+  });
 }
 
 async function testBatchBBackToAddress() {
@@ -3725,7 +3804,7 @@ async function testBatchBStepsAndDraft() {
   // B6
   check("B6: invoice date is today", h.preview().includes("&nbsp;·&nbsp; " + todayMDY()) || h.preview().includes("·&nbsp; " + todayMDY()));
   const text = doc.getElementById("invoiceArea").textContent.replace(/\s+/g, " ");
-  check("B6: completion date sits with the job address", /Job Address.{0,80}Caspian.{0,60}Job Completed.{0,3}6\/5\/2026/.test(text), text.slice(0, 400));
+  check("B6: completion date sits with the job address", /Job Address.{0,80}Caspian.{0,60}Job Completed.{0,3}Friday, 6\/5\/2026/.test(text), text.slice(0, 400));
   // B8
   const css = doc.querySelector("style").textContent;
   const colorOf = (cls) => (css.match(new RegExp("\\." + cls + "\\{([^}]*)\\}")) || [])[1] || "";
@@ -3811,7 +3890,9 @@ async function testBatchBMaterialsSaveAndHistory() {
   const stored = () => JSON.parse(h.win.localStorage.getItem("alfonso_incomplete"));
   check("B8: saving twice keeps one entry, with type and job photos", stored().length === 1 && stored()[0].invoiceType === "labor" && stored()[0].jobPhotos.length === 1);
   h.ev(`jobPhotos = []`);
-  await h.ev(`generatePDF("labor", null)`);
+  h.win.navigator.canShare = () => true;
+  h.win.navigator.share = async () => { throw Object.assign(new Error("x"), { name: "AbortError" }); };
+  await h.ev(`shareInvoicePDF("labor", null)`); // canceled, so still unfinished
   check("Saved draft remembers the invoice number it was given", stored()[0].invoiceData.assignedInvNum === 10001);
 
   // Reopen after an app restart
@@ -3850,9 +3931,9 @@ async function testBatchBMaterialsSaveAndHistory() {
   h.ev(`invoiceHistory = [{type:"materials", invNum:20050, invoiceData:${JSON.stringify(Object.assign({}, mat, { date: "6/6/2026" }))}, receipts:["r1"], jobPhotos:[], created_at:"2026-06-06T00:00:00Z"}]`);
   h.ev(`viewHistoryInvoice(0)`);
   check("Old History invoice keeps its original date", h.preview().includes("6/6/2026") && !h.preview().includes("Job Completed"));
-  check("History view: no edit/save/start-new buttons, only Back to History", !h.button("Save Invoice") && !h.button("Something needs") && !h.preview().includes("Start New") && h.shown("historyViewBackBtn") && !h.shown("backBtn") && !h.shown("jobPhotoSection"));
+  check("History view: can be corrected; no save or start-new buttons; Back to History", !h.button("Save Invoice") && !!h.button("Something needs") && !h.preview().includes("Start New") && h.shown("historyViewBackBtn") && !h.shown("backBtn") && !h.shown("jobPhotoSection"));
   h.ev(`setInvoiceLang("es")`);
-  check("Changing the invoice language keeps the History invoice read-only", h.preview().includes("#20050") && !h.button("Save Invoice"));
+  check("Changing the invoice language keeps the History invoice on screen", h.preview().includes("#20050") && !h.button("Save Invoice"));
   h.ev(`setInvoiceLang("en")`);
   await h.press("historyViewBackBtn");
   check("Back to History opens the list", h.shown("historyPanel"));
@@ -3929,8 +4010,7 @@ async function testLanguageRememberedInMyInfo() {
   // First-time user
   const f = batchBDom("bplw", { contractor_info: "" });
   await wait(150);
-  await f.press("nextBtn");
-  check("Next Step on the language screen says what to tap", f.chat().includes("Tap Español or English") && f.ev("onboardingStage") === "lang");
+  check("No Next Step on the language screen", !f.shown("nextBtn") && f.ev("onboardingStage") === "lang");
   await f.tap("Español");
   check("Tapping Español switches the app to Spanish and asks about invoices", f.ev("lang") === "es" && f.ev("onboardingStage") === "invoiceLang" && f.chat().includes("facturas"));
   const f2 = batchBDom("bplw", { contractor_info: "", app_lang: "es" });
@@ -4064,11 +4144,9 @@ async function testJuly2BatchColorAndLayoutFixes() {
     await testStaleFreeConversationCorrectionFlowRemoved();
     await testBillingSetupDropdownReorderedAndReworded();
     await testBackButtonFromSettingsDuringOnboarding();
-    await testHighlightPulseColorIsYellow();
     await testNavLinkTextDoesNotWrap();
     await testNavButtonsTwoRowLayout();
     await testNavButtonsHaveDistinctColors();
-    await testHighlightTakesPrecedenceOverButtonColor();
     await testSettingsSaveAndBackButtonsGroupedTogether();
     await testActiveNavButtonHighlighting();
     await testPanelHeadingsMatchNavButtons();
@@ -4087,6 +4165,12 @@ async function testJuly2BatchColorAndLayoutFixes() {
     await testLanguageRememberedInMyInfo();
     await testInvoiceNumbersCanBeCorrected();
     await testNoDuplicateInvoiceNumbers();
+    await testTypedClientsAreRemembered();
+    await testClientEditing();
+    await testTypedAddresses();
+    await testPhoneDateGivenToAI();
+    await testFinishedInvoicesOnlyInHistory();
+    await testPromptTabNames();
   } catch (e) {
     console.log("FATAL TEST ERROR:", e.message);
     console.log(e.stack);

@@ -30,12 +30,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .header-top{display:flex;align-items:center;justify-content:space-between;gap:10px;}
 .header-title{font-size:15px;font-weight:600;color:#111;}
 .header-sub{font-size:12px;color:#888;margin-top:2px;}
-.attn-highlight{animation:attnPulse 1.6s ease-in-out infinite;}
-@keyframes attnPulse{
-  0%{box-shadow:0 0 0 0 rgba(250,204,21,0.85);}
-  70%{box-shadow:0 0 0 14px rgba(250,204,21,0);}
-  100%{box-shadow:0 0 0 0 rgba(250,204,21,0);}
-}
 .chip.type-labor{border-color:#16A34A;color:#166534;background:#DCFCE7;}
 .chip.type-materials{border-color:#CA8A04;color:#854F0B;background:#FEF9C3;}
 .chip.type-combined{border-color:#7C3AED;color:#5B21B6;background:#F5EEFF;}
@@ -48,7 +42,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .nav-btn.purple{color:#7C3AED;border-color:#D8B4FE;background:#F5F3FF;}
 .nav-btn.teal{color:#0F766E;border-color:#5EEAD4;background:#F0FDFA;}
 .nav-btn.pink{color:#BE185D;border-color:#F9A8D4;background:#FDF2F8;}
-.nav-btn.attn-highlight{border-color:#FACC15;background:#FEF9E7;font-weight:700;}
 .nav-btn.active-panel{font-weight:700;box-shadow:inset 0 0 0 1.5px currentColor;}
 .nav-btn.blue.active-panel{background:#DBEAFE;}
 .nav-btn.purple.active-panel{background:#EDE9FE;}
@@ -73,6 +66,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;}
 .chip{padding:8px 16px;border-radius:20px;border:1px solid #E5E7EB;background:#fff;color:#111;cursor:pointer;font-size:13px;font-weight:500;}
 .chip:active{transform:scale(0.97);}
+#mainPanel.setup .action-row,#mainPanel.setup .input-row{display:none !important;}
+.finished-tag{color:#15803D;font-weight:600;}
+.setup-btn{width:100%;padding:18px 8px;border-radius:14px;border:1.5px solid #1D4ED8;background:#1D4ED8;color:#fff;font-family:inherit;font-size:18px;font-weight:600;cursor:pointer;}
 .chip.lang-choice{flex:1 1 0;padding:16px 8px;font-size:18px;font-weight:600;text-align:center;border:1.5px solid #111;}
 .chip.new{border-color:#1D9E75;color:#0F6E56;background:#F0FDF9;}
 .chip.warn{border-color:#F59E0B;color:#92400E;background:#FFFBEB;}
@@ -388,7 +384,8 @@ function saveClientAddress(clientName, addr){
   let existing=[];
   try{existing=JSON.parse(localStorage.getItem(key)||"[]");}catch(e){}
   // Don't duplicate
-  if(!existing.find(a=>a.full===addr.full)){
+  if(!clientName||!norm(addr.full)) return;
+  if(!getClientAddresses(clientName).find(a=>norm(a.full)===norm(addr.full))){
     existing.push(addr);
     try{localStorage.setItem(key,JSON.stringify(existing));}catch(e){}
   }
@@ -398,12 +395,64 @@ function saveClientAddress(clientName, addr){
 let guidedAddrState = null; // unified multi-step address entry: purpose = "client" | "job" | "contractor" | "bplw"
 
 function startGuidedAddress(purpose, meta){
+  typedAnswerFor=null;
   guidedAddrState = {purpose, meta:meta||{}, step:"street", data:{}};
   addAIMsg(t(
-    "Vamos a agregar la dirección. Te voy a preguntar lo siguiente:\n1. Dirección de la calle\n2. Número de unidad o suite (si hay)\n3. Ciudad\n4. Estado\n5. Código postal\n\n¿Cuál es la dirección de la calle?",
-    "We're going to add the address. I'm going to ask you for the following information:\n1. Street address\n2. Unit or suite number, if there is one\n3. City\n4. State\n5. Zip code\n\nWhat is the street address?"
+    "¿Cuál es la dirección?\nPuedes escribirla completa, por ejemplo:\n123 Main St, Long Beach CA 90802",
+    "What is the address?\nYou can type all of it at once, for example:\n123 Main St, Long Beach CA 90802"
   ));
   document.getElementById("chipArea").innerHTML="";
+}
+
+const US_STATES="AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC".split(" ");
+const US_STATE_NAMES="alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|west virginia|virginia|washington|wisconsin|wyoming";
+const STREET_WORDS="ave|avenue|av|st|street|blvd|boulevard|dr|drive|rd|road|ln|lane|way|ct|court|pl|place|cir|circle|ter|terrace|pkwy|parkway|hwy|highway|trl|trail|loop|sq|square|aly|alley";
+const NO_UNIT_RE=/\b(?:there(?:'s| is) no|it has no|no hay|no tiene|no|sin|without)\s+(?:n[uú]mero de\s+)?(?:unit|unidad|apt|apartment|apartamento|departamento|depto|suite)(?:\s+number)?\b\.?/i;
+const UNIT_RE=/(?:\b(unit|unidad|apt|apto|apartment|apartamento|depto|departamento|suite|ste)\b\.?\s*(?:number\s+|n[uú]mero\s+|#\s*)?|#\s*)([a-z]?-?\d[\w-]*|[a-z]{1,2})\b/i;
+
+// "5" and "Unit 5" -> "5"; "apt b" -> "Apt B"; "ste 200" -> "Suite 200". Blank means no unit.
+function readUnit(text){
+  const n=norm(text);
+  if(!/\d/.test(n)&&(/^(no|nope|nah|none|n|nada|ningun|ninguna|ninguno|sin|na|n a|skip|omitir|not applicable)\b/.test(n)||/\b(there s no|there is no|has no|doesn t have|don t have|does not have|no hay|no tiene)\b/.test(n))) return "";
+  const m=text.match(UNIT_RE);
+  if(m){
+    const label=norm(m[1]);
+    const id=/^[a-z]{1,2}$/i.test(m[2])?m[2].toUpperCase():m[2];
+    return (/^(apt|apto|apartment|apartamento|depto|departamento)$/.test(label)?"Apt ":/^(suite|ste)$/.test(label)?"Suite ":"")+id;
+  }
+  return text.trim().replace(/^(?:yes|yeah|s[ií])\b[\s,.]*/i,"").replace(/^(?:it'?s|es|la|el)\s+/i,"").trim();
+}
+// Takes "CA 90802", "California" etc. off the end. loose: the text is only a city/state/zip, not a whole address.
+function takeStateZip(text,loose){
+  let rest=text.trim().replace(/[\s,.]+$/,"").replace(/[\s,]+(?:usa|u\.s\.a|united states|estados unidos)$/i,""),state="",zip="";
+  const z=rest.match(/^(.*?)[\s,]*\b(\d{5}(?:-\d{4})?)$/);
+  if(z&&(loose||/^\S+[\s,]+\S/.test(z[1]))){zip=z[2];rest=z[1].replace(/[\s,.]+$/,"");}
+  const st=rest.match(new RegExp("^(.*?)(?:^|[\\s,]+)("+US_STATES.join("|")+"|"+US_STATE_NAMES+")$","i"));
+  // "12 Oak Ct" and "500 Washington" are streets, not Connecticut and Washington.
+  const isPlace=st&&(loose?(!!st[1]||!!zip||st[2].length===2):(zip||st[1].includes(",")||/,\s*$/.test(rest.slice(0,-st[2].length))||new RegExp("\\b(?:"+STREET_WORDS+")\\b","i").test(st[1]))
+    &&!(/^ct$/i.test(st[2])&&!st[1].includes(",")&&!/,\s*ct$/i.test(rest)&&!new RegExp("\\s(?:"+STREET_WORDS+")\\b","i").test(st[1])));
+  if(isPlace){state=st[2].length===2?st[2].toUpperCase():st[2];rest=st[1].replace(/[\s,.]+$/,"");}
+  return {rest,state,zip};
+}
+// Reads whatever parts of an address were typed. unit is undefined when it wasn't mentioned at all.
+function readTypedAddress(text){
+  let rest=text.replace(/\s+/g," ").trim(),unit;
+  if(NO_UNIT_RE.test(rest)){unit="";rest=rest.replace(NO_UNIT_RE,",");}
+  const tail=takeStateZip(rest.replace(/[\s,]+$/,""),false);
+  rest=tail.rest;
+  const m=rest.match(UNIT_RE);
+  if(m&&m.index>0){unit=readUnit(m[0]);rest=rest.slice(0,m.index)+","+rest.slice(m.index+m[0].length);}
+  const parts=rest.split(",").map(x=>x.trim()).filter(Boolean);
+  let city="";
+  if(parts.length>1) city=parts.pop();
+  else if(parts.length){
+    // "123 Main St Long Beach": the city is what follows the street word
+    const c=parts[0].match(new RegExp("^(\\d\\S*\\s+(?:\\S+\\s+)+?(?:"+STREET_WORDS+")\\.?(?:\\s+(?:n|s|e|w|north|south|east|west)\\b\\.?)?)\\s+(\\p{L}[\\p{L}.'-]*(?:\\s+\\p{L}[\\p{L}.'-]*){0,2})$","iu"));
+    if(c&&!/\b(rear|front|back|upstairs|downstairs|house|garage|floor|building|bldg)\b/i.test(c[2])&&!new RegExp("\\b(?:"+STREET_WORDS+")$","i").test(c[2])){parts[0]=c[1];city=c[2];}
+  }
+  const street=parts.join(", ");
+  if(unit===undefined&&/^p\.?\s*o\.?\s*box\b/i.test(street)) unit="";
+  return {street,unit,city,state:tail.state,zip:tail.zip};
 }
 
 function showGenericJobAddressChips(){
@@ -436,103 +485,99 @@ function showGenericJobAddressChips(){
     startGuidedAddress("job",{clientName:currentOrderedBy});
   };
   area.appendChild(addChip);
+  typedAnswerFor="address";
+}
+// An address typed while the address buttons are showing: the saved one if it matches, otherwise a new one.
+function handleTypedJobAddress(text){
+  const saved=getClientAddresses(currentOrderedBy||"").find(a=>norm(a.full)===norm(text)||norm(a.display)===norm(text));
+  if(saved){finishJobAddress(saved.full);return true;}
+  if(!/^\d+\S*\s+\S/.test(text)) return false;
+  guidedAddrState={purpose:"job",meta:{clientName:currentOrderedBy},step:"street",data:{}};
+  return handleGuidedAddressInput(text);
+}
+function finishJobAddress(fullAddress){
+  convStage="tasks";
+  showBackBtn(true);showMidSaveBtn(true);
+  const handoffMsg=`[App note: the job address has already been fully collected as "${fullAddress}" — do NOT ask for it again. Proceed directly to the next step of the invoice.] The job address is ${fullAddress}.`;
+  lastUserText=handoffMsg;
+  callClaude(handoffMsg,false);
 }
 
 function handleGuidedAddressInput(text){
   if(!guidedAddrState) return false;
   document.getElementById("chipArea").innerHTML="";
-  const s=guidedAddrState.step;
-  const lower=text.toLowerCase().trim();
-  const isSkip=lower==="omitir"||lower==="skip";
+  const g=guidedAddrState, d=g.data, s=g.step;
+  const isSkip=/^(skip|omitir)$/.test(norm(text));
 
   if(s==="street"){
-    guidedAddrState.data.street=isSkip?"":text.trim();
-    guidedAddrState.step="unit_yn";
-    addAIMsg(t("¿Hay número o letra de apartamento/suite/unidad? Si sí, escríbelo directamente. Si no, escribe No.","Is there a suite, unit, or apartment number? If yes, type it. If no, type No."));
-    showYesNoChips();
-    return true;
-  }
-  if(s==="unit_yn"){
-    const isNo=lower==="no"||lower==="nope"||lower==="none"||lower==="n";
-    const isYes=lower==="yes"||lower==="sí"||lower==="si"||lower==="y";
-    if(isSkip||isNo){
-      guidedAddrState.data.unit="";
-    } else {
-      guidedAddrState.data.unit=text.trim();
-      if(isYes){
-        guidedAddrState.step="unit_number";
-        addAIMsg(t("¿Cuál es el número o letra de la unidad?","What is the suite/unit number or letter?"));
-        return true;
-      }
+    if(isSkip) d.street="";
+    else{
+      const a=readTypedAddress(text);
+      d.street=a.street;
+      if(a.unit!==undefined) d.unit=a.unit;
+      ["city","state","zip"].forEach(k=>{if(a[k]) d[k]=a[k];});
     }
-    guidedAddrState.step="city";
-    addAIMsg(t("¿Cuál es la ciudad?","What city?"));
+  } else if(s==="unit_yn"&&/^(yes|yeah|si|y)$/.test(norm(text))){
+    g.step="unit_number";
+    addAIMsg(t("¿Cuál es el número o letra de la unidad?","What is the suite/unit number or letter?"));
     return true;
+  } else if(s==="unit_yn"||s==="unit_number"){
+    d.unit=isSkip?"":readUnit(text);
+  } else if(s==="city"||s==="state"){
+    // "Long Beach CA 90802" answers all three questions
+    const a=isSkip?{rest:"",state:"",zip:""}:takeStateZip(text,true);
+    if(s==="city") d.city=a.rest||(isSkip?"":(a.state||a.zip?"":text.trim()));
+    if(a.state) d.state=a.state;
+    else if(s==="state") d.state=isSkip?"":(a.rest||(a.zip?undefined:text.trim()));
+    if(a.zip) d.zip=a.zip;
+    if(s==="city"&&!d.city&&!isSkip) d.city=undefined;
+  } else if(s==="zip"){
+    d.zip=isSkip?"":text.trim();
   }
-  if(s==="unit_number"){
-    guidedAddrState.data.unit=isSkip?"":text.trim();
-    guidedAddrState.step="city";
-    addAIMsg(t("¿Cuál es la ciudad?","What city?"));
-    return true;
+  askNextAddressPart();
+  return true;
+}
+// Asks only for what is still missing.
+function askNextAddressPart(){
+  const {data:d,purpose,meta}=guidedAddrState;
+  if(d.unit===undefined){
+    guidedAddrState.step="unit_yn";
+    addAIMsg(t("¿Hay número o letra de apartamento/suite/unidad? Si sí, escríbelo directamente. Si no, toca No.","Is there a suite, unit, or apartment number? If yes, type it. If no, tap No."));
+    showYesNoChips();
+    return;
   }
-  if(s==="city"){
-    guidedAddrState.data.city=isSkip?"":text.trim();
-    guidedAddrState.step="state";
-    addAIMsg(t("¿Cuál es el estado?","What state?"));
-    return true;
-  }
-  if(s==="state"){
-    guidedAddrState.data.state=isSkip?"":text.trim();
-    guidedAddrState.step="zip";
-    addAIMsg(t("¿Cuál es el código postal?","What zip code?"));
-    return true;
-  }
-  if(s==="zip"){
-    guidedAddrState.data.zip=isSkip?"":text.trim();
-    const a=guidedAddrState.data;
-    const unitPart=(a.unit&&a.unit.trim())?` Unit ${a.unit.trim()}`:"";
-    const cityStateZip=[a.city,a.state,a.zip].filter(Boolean).join(a.state||a.zip?" ":", ");
-    const fullAddress=[`${(a.street||"").trim()}${unitPart}`,cityStateZip].filter(Boolean).join(", ");
-    completeGuidedAddress(guidedAddrState.purpose, guidedAddrState.meta, fullAddress, a);
-    guidedAddrState=null;
-    return true;
-  }
-  return false;
+  const questions={city:t("¿Cuál es la ciudad?","What city?"),state:t("¿Cuál es el estado?","What state?"),zip:t("¿Cuál es el código postal?","What zip code?")};
+  const missing=["city","state","zip"].find(k=>d[k]===undefined);
+  if(missing){guidedAddrState.step=missing;addAIMsg(questions[missing]);return;}
+  completeGuidedAddress(purpose,meta,buildAddressFromParts(d.street||"",d.unit,d.city,d.state,d.zip),d);
+  guidedAddrState=null;
 }
 
 function completeGuidedAddress(purpose, meta, fullAddress, parts){
   if(purpose==="job"){
-    convStage="tasks";
-    showBackBtn(true);showMidSaveBtn(true);
+    // Only say it is remembered when it really was saved. Without a client name yet, it is
+    // saved when the interview finishes (rememberClientAndAddress).
     if(meta&&meta.clientName){
-      const unitPart=(parts.unit&&parts.unit.trim())?` Unit ${parts.unit.trim()}`:"";
-      const display=`${(parts.street||"").trim()}${unitPart}`;
-      saveClientAddress(meta.clientName,{id:"custom_"+Date.now(),display,full:fullAddress});
+      saveClientAddress(meta.clientName,{id:"custom_"+Date.now(),display:buildAddressFromParts(parts.street||"",parts.unit||"","","",""),full:fullAddress});
+      addAIMsg(t(`Dirección guardada: ${fullAddress}. La recordaré para la próxima vez.`,`Address saved: ${fullAddress}. I'll remember it for next time.`));
     }
-    addAIMsg(t(`Dirección guardada: ${fullAddress}. La recordaré para la próxima vez.`,`Address saved: ${fullAddress}. I'll remember it for next time.`));
-    const handoffMsg=`[App note: the job address has already been fully collected as "${fullAddress}" — do NOT ask for it again. Proceed directly to the next step of the invoice.] The job address is ${fullAddress}.`;
-    lastUserText=handoffMsg;
-    addUserMsg(fullAddress);
-    callClaude(handoffMsg,false);
+    else addAIMsg(t(`Dirección del trabajo: ${fullAddress}.`,`Job address: ${fullAddress}.`));
+    finishJobAddress(fullAddress);
     return;
   }
   if(purpose==="client"){
     // Hand back to the new-client flow with the assembled address
     if(newClientState){
       newClientState.data.address=fullAddress;
-      newClientState.step="email";
-      addAIMsg(t("¿Cuál es el email del cliente? (Puedes omitir esto por ahora.)","What is the client's email? (You can skip this for now.)"));
-      showSkipChip();
+      finishNewClient();
     }
     return;
   }
   if(purpose==="bplw"||purpose==="client_addr_manager"){
-    const unitPart=(parts.unit&&parts.unit.trim())?` Unit ${parts.unit.trim()}`:"";
-    const display=`${(parts.street||"").trim()}${unitPart}`;
+    const display=buildAddressFromParts(parts.street||"",parts.unit||"","","","");
     const addr={id:"custom_"+Date.now(), display, full:fullAddress};
-    const clientName=meta.clientName||currentOrderedBy||"Unknown";
-    saveClientAddress(clientName, addr);
-    addAIMsg(`Address saved: ${fullAddress}`);
+    saveClientAddress(meta.clientName||currentOrderedBy, addr);
+    addAIMsg(t(`Dirección guardada: ${fullAddress}`,`Address saved: ${fullAddress}`));
     lastUserText=fullAddress;
     addUserMsg(fullAddress);
     callClaude(fullAddress,false);
@@ -542,148 +587,118 @@ function completeGuidedAddress(purpose, meta, fullAddress, parts){
 
 let newClientState=null; // tracks guided new-client entry flow
 let addedFromManager=false; // true when this flow was launched from the My Clients panel directly, not mid-invoice
+let typedAnswerFor=null; // "client" or "address" while those buttons are showing, so a typed answer works like a tap
 
 function startNewClient(){
+  typedAnswerFor=null;
   newClientState={step:"name",data:{}};
+  document.getElementById("mainPanel").classList.remove("setup");
+  showInputRow();
   addAIMsg(t("¿Cuál es el nombre del cliente?","What is the client's name?"));
   document.getElementById("chipArea").innerHTML="";
 }
 
-function showSkipChip(){
+// "It's for maria lopez." -> "Maria Lopez"
+function cleanClientName(text){
+  let n=text.replace(/\s+/g," ").trim()
+    .replace(/^(?:it'?s for|it is for|this(?: one| invoice)? is for|the invoice is for|for|es para|esta factura es para|la factura es para|para|my client is|the client is|mi cliente es|el cliente es)\s*:?\s+/i,"")
+    .replace(/[.,;:!]+$/,"").trim();
+  if(n===n.toLowerCase()) n=n.replace(/(^|[\s-])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase());
+  return n;
+}
+// Returns false when the text doesn't look like a name (a question, a long sentence); the AI handles those.
+function handleTypedClient(text){
+  if(/^(\+ )?(new client|nuevo cliente|cliente nuevo)$/i.test(text.trim())){startNewClient();return true;}
+  const name=cleanClientName(text);
+  if(/[?¿]/.test(text)||name.split(" ").length>6||!/\p{L}/u.test(name)||/^(yes|no|ok|okay|si|skip|omitir|help|ayuda|not sure|no se|i don t know)$/.test(norm(name))) return false;
+  useClientName(name);
+  return true;
+}
+function useClientName(name,isNew){
+  const exact=findClient(name);
+  if(exact){useSavedClient(exact);return;}
+  const words=norm(name).split(" ");
+  const similar=isNew?[]:savedClients.filter(c=>{
+    const w=norm(c.name).split(" ");
+    return words.every(x=>w.includes(x))||w.every(x=>words.includes(x));
+  });
+  if(similar.length){
+    newClientState={step:"which",data:{name},similar};
+    addAIMsg(similar.length===1?t(`¿Es ${similar[0].name}?`,`Is this ${similar[0].name}?`):t("¿Es uno de estos clientes?","Is it one of these clients?"));
+    const area=document.getElementById("chipArea");area.innerHTML="";
+    similar.forEach(c=>{
+      const chip=document.createElement("div");chip.className="chip";chip.textContent=similar.length===1?t(`Sí, ${c.name}`,`Yes, ${c.name}`):c.name;
+      chip.onclick=()=>useSavedClient(c);
+      area.appendChild(chip);
+    });
+    const other=document.createElement("div");other.className="chip new";other.textContent=t(`No, cliente nuevo: ${name}`,`No, new client: ${name}`);
+    other.onclick=()=>useClientName(name,true);
+    area.appendChild(other);
+    return;
+  }
+  newClientState={step:"awaiting_address",data:{name}};
+  addAIMsg(t("¿Quieres agregar la dirección del cliente ahora?","Do you want to add their address now?"));
+  showYesNoChips();
+}
+function useSavedClient(c){
+  newClientState=null;
+  currentOrderedBy=c.name;
+  if(addedFromManager){
+    addAIMsg(t(`${c.name} ya está en Mis Clientes.`,`${c.name} is already in My Clients.`));
+    showBackToClientsChip();
+    return;
+  }
+  handOffClient(c);
+}
+function handOffClient(c){
+  const handoffMsg=`[App note: the client "${c.name}" has already been fully saved — do NOT ask for these again: name, address, email, phone. Any of them may be blank on purpose. Proceed directly to the next step of the invoice, such as asking for the job address.] The invoice is for ${c.name}.`;
+  lastUserText=handoffMsg;
+  callClaude(handoffMsg,false);
+}
+function showBackToClientsChip(){
+  // Added directly from the My Clients panel, not mid-invoice — give a clear way back
+  // rather than leaving the user stranded in an empty chat with nothing to tap.
+  addedFromManager=false;
   const area=document.getElementById("chipArea");area.innerHTML="";
-  const chip=document.createElement("div");chip.className="chip";chip.textContent=t("Omitir","Skip");
-  chip.onclick=()=>{document.getElementById("userInput").value=t("Omitir","Skip");sendMsg();};
+  const chip=document.createElement("div");chip.className="chip new";
+  chip.textContent=t("← Volver a Mis Clientes","← Back to My Clients");
+  chip.onclick=()=>{area.innerHTML="";showManager();};
   area.appendChild(chip);
 }
-
-function showNewClientSummaryChips(){
-  const area=document.getElementById("chipArea");area.innerHTML="";
-  const chip1=document.createElement("div");chip1.className="chip new";chip1.textContent=t("✅ Todo correcto","✅ Looks good");
-  chip1.onclick=()=>{document.getElementById("userInput").value=t("Todo correcto","Looks good");sendMsg();};
-  const chip2=document.createElement("div");chip2.className="chip warn";chip2.textContent=t("✏️ Corregir algo","✏️ Fix something");
-  chip2.onclick=()=>{document.getElementById("userInput").value=t("Corregir algo","Fix something");sendMsg();};
-  area.appendChild(chip1);area.appendChild(chip2);
-}
-
-function showNewClientFieldChips(){
-  const area=document.getElementById("chipArea");area.innerHTML="";
-  [["name",t("Nombre","Name")],["address",t("Dirección","Address")],["email","Email"],["phone",t("Teléfono","Phone")]].forEach(([key,label])=>{
-    const chip=document.createElement("div");chip.className="chip";chip.textContent=label;
-    chip.onclick=()=>{document.getElementById("userInput").value=label;sendMsg();};
-    area.appendChild(chip);
-  });
-}
-
-function newClientSummaryText(){
+function finishNewClient(){
   const d=newClientState.data;
-  return t(
-    `Esto es lo que tengo:\n\nNombre: ${d.name||"(en blanco — puedes agregarlo después)"}\nDirección: ${d.address||"(en blanco)"}\nEmail: ${d.email||"(en blanco)"}\nTeléfono: ${d.phone||"(en blanco)"}\n\n¿Está todo correcto, o quieres corregir algo?`,
-    `Here's what I have:\n\nName: ${d.name||"(blank — you can add this later)"}\nAddress: ${d.address||"(blank)"}\nEmail: ${d.email||"(blank)"}\nPhone: ${d.phone||"(blank)"}\n\nDoes everything look correct, or do you want to fix something?`
-  );
+  const c=addClient(d);
+  newClientState=null;
+  currentOrderedBy=c.name;
+  addAIMsg(c.address
+    ?t(`Cliente guardado: ${c.name}, ${c.address}. Puedes cambiarlo después: toca "Mis Clientes" y luego "Editar".`,`Client saved: ${c.name}, ${c.address}. You can change this later: tap "My Clients", then "Edit".`)
+    :t(`Está bien. Cliente guardado: ${c.name}. Puedes agregar su dirección después: toca "Mis Clientes" y luego "Editar".`,`No problem. Client saved: ${c.name}. You can add their address later: tap "My Clients", then "Edit".`));
+  if(addedFromManager){showBackToClientsChip();return;}
+  handOffClient(c);
 }
 
 function handleNewClientInput(text){
   if(!newClientState) return false;
   const s=newClientState.step;
-  const lower=text.toLowerCase().trim();
-  const isSkip=lower==="omitir"||lower==="skip";
-
   if(s==="name"){
-    newClientState.data.name=isSkip?"":text.trim();
-    newClientState.step="awaiting_address";
-    addAIMsg(t("¿Quieres agregar la dirección del cliente ahora? Puedes omitir esto.","Want to add the client's address now? You can skip this."));
-    showSkipChip();
+    useClientName(cleanClientName(text));
+    return true;
+  }
+  if(s==="which"){
+    const {data,similar}=newClientState;
+    const answer=norm(text);
+    if(/^(yes|si|y)\b/.test(answer)&&similar.length===1) useSavedClient(similar[0]);
+    else if(answer==="no"||answer==="n") useClientName(data.name,true);
+    else useClientName(cleanClientName(text));
     return true;
   }
   if(s==="awaiting_address"){
-    if(isSkip){
-      newClientState.data.address="";
-      newClientState.step="email";
-      addAIMsg(t("¿Cuál es el email del cliente? (Puedes omitir esto por ahora.)","What is the client's email? (You can skip this for now.)"));
-      showSkipChip();
-      return true;
+    if(/\d+\s+\S/.test(text)){ // typed the address itself instead of Yes
+      guidedAddrState={purpose:"client",meta:{},step:"street",data:{}};
+      handleGuidedAddressInput(text);
     }
-    startGuidedAddress("client");
-    return true;
-  }
-  if(s==="email"){
-    newClientState.data.email=isSkip?"":text.trim();
-    newClientState.step="phone";
-    addAIMsg(t("¿Cuál es el teléfono del cliente? (Puedes omitir esto por ahora.)","What is the client's phone number? (You can skip this for now.)"));
-    showSkipChip();
-    return true;
-  }
-  if(s==="phone"){
-    newClientState.data.phone=isSkip?"":formatPhone(text.trim());
-    newClientState.step="summary";
-    addAIMsg(newClientSummaryText());
-    showNewClientSummaryChips();
-    return true;
-  }
-  if(s==="summary"){
-    const wantsFix=lower.includes("fix")||lower.includes("corregir")||lower.includes("correct something")||lower==="no";
-    if(wantsFix){
-      newClientState.step="edit_field";
-      addAIMsg(t("¿Qué campo quieres corregir?","Which field do you want to fix?"));
-      showNewClientFieldChips();
-      return true;
-    }
-    // Save the client (even with blank fields — name is the only thing we require for a usable record)
-    const d=newClientState.data;
-    if(!d.name){
-      // Without even a name, fall back to a placeholder so the record is still usable/findable
-      d.name=t("Cliente sin nombre","Unnamed client");
-    }
-    addClient({name:d.name,address:d.address||"",email:d.email||"",phone:d.phone||""});
-    currentOrderedBy=d.name;
-    newClientState=null;
-    addAIMsg(t(`Cliente guardado: ${d.name}. Puedes editar esta información más tarde en la pestaña "Mis Clientes".`,`Client saved: ${d.name}. You can edit this info later from the "My Clients" tab.`));
-    if(addedFromManager){
-      // Added directly from the My Clients panel, not mid-invoice — give a clear way back
-      // rather than leaving the user stranded in an empty chat with nothing to tap.
-      addedFromManager=false;
-      const area=document.getElementById("chipArea");area.innerHTML="";
-      const chip=document.createElement("div");chip.className="chip new";
-      chip.textContent=t("← Volver a Mis Clientes","← Back to My Clients");
-      chip.onclick=()=>{area.innerHTML="";showManager();};
-      area.appendChild(chip);
-      return true;
-    }
-    const handoffMsg=`[App note: the client "${d.name}" has already been fully saved with their address, email, and phone — do NOT ask for these again. Proceed directly to the next step of the invoice, such as asking for the job address.] The invoice is for ${d.name}.`;
-    lastUserText=handoffMsg;
-    addUserMsg(d.name);
-    callClaude(handoffMsg,false);
-    return true;
-  }
-  if(s==="edit_field"){
-    const fieldMap={
-      [t("nombre","name")]:"name",[t("dirección","address")]:"address","email":"email",[t("teléfono","phone")]:"phone"
-    };
-    const key=fieldMap[lower]||(lower.includes("name")||lower.includes("nombre")?"name":
-      lower.includes("address")||lower.includes("dirección")?"address":
-      lower.includes("email")?"email":
-      lower.includes("phone")||lower.includes("teléfono")?"phone":null);
-    if(key){
-      newClientState.step="editing_"+key;
-      const prompts={
-        name:t("¿Cuál es el nombre correcto?","What's the correct name?"),
-        address:t("¿Cuál es la dirección correcta?","What's the correct address?"),
-        email:t("¿Cuál es el email correcto?","What's the correct email?"),
-        phone:t("¿Cuál es el teléfono correcto?","What's the correct phone?")
-      };
-      addAIMsg(prompts[key]);
-      return true;
-    }
-    addAIMsg(t("No reconocí ese campo. Intenta de nuevo.","I didn't recognize that field. Please try again."));
-    showNewClientFieldChips();
-    return true;
-  }
-  if(s.startsWith("editing_")){
-    const key=s.replace("editing_","");
-    newClientState.data[key]=key==="phone"?formatPhone(text.trim()):text.trim();
-    newClientState.step="summary";
-    addAIMsg(newClientSummaryText());
-    showNewClientSummaryChips();
+    else if(/^(yes|yeah|yep|sure|ok|okay|si|claro|y)\b/.test(norm(text))) startGuidedAddress("client");
+    else finishNewClient();
     return true;
   }
   return false;
@@ -838,7 +853,23 @@ let awaitingInvoiceTypeChoice=false; // true while the invoice-type chips are sh
 
 function loadClients(){try{return JSON.parse(localStorage.getItem("alfonso_clients")||"[]");}catch(e){return[];}}
 function saveClients(){try{localStorage.setItem("alfonso_clients",JSON.stringify(savedClients));}catch(e){}}
-function addClient(c){if(!savedClients.find(x=>x.name.toLowerCase()===c.name.toLowerCase())){savedClients.push(c);saveClients();}}
+// For comparing names and addresses: ignores capitals, accents, punctuation and extra spaces.
+function norm(text){
+  return String(text||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g," ").trim();
+}
+function findClient(name){const n=norm(name);return n?savedClients.find(c=>norm(c.name)===n):undefined;}
+// Never adds the same client twice: an existing one only gets its blank fields filled in.
+function addClient(c){
+  const name=String(c.name||"").replace(/\s+/g," ").trim();
+  let saved=findClient(name);
+  if(saved) ["address","email","phone"].forEach(k=>{if(!saved[k]&&c[k]) saved[k]=c[k];});
+  else{
+    saved={name,address:c.address||"",email:c.email||"",phone:c.phone||""};
+    savedClients.push(saved);
+  }
+  saveClients();
+  return saved;
+}
 function loadIncomplete(){try{return JSON.parse(localStorage.getItem("alfonso_incomplete")||"[]");}catch(e){return[];}}
 function saveIncomplete(){
   try{localStorage.setItem("alfonso_incomplete",JSON.stringify(incompleteInvoices));return true;}
@@ -881,30 +912,82 @@ function saveHistory(){
   try{localStorage.setItem("alfonso_history",JSON.stringify(invoiceHistory));return true;}
   catch(e){return false;}
 }
+// Two copies of one invoice share a uid. Invoices saved before uids existed are compared by
+// number, job and customer.
+function sameInvoice(a,b){
+  if(!a||!b) return false;
+  if(a===b) return true;
+  if(a.uid&&b.uid) return a.uid===b.uid;
+  return !!a.assignedInvNum&&a.assignedInvNum===b.assignedInvNum&&a.job_address===b.job_address&&a.bill_to_name===b.bill_to_name;
+}
+// Finished = its PDF was viewed or shared, so it is in History.
+function finishedEntry(d){return d?invoiceHistory.find(h=>sameInvoice(h.invoiceData,d)):undefined;}
+// Puts the invoice on screen in History, or updates it there, and takes it out of Uncompleted.
 function recordInvoiceHistory(type,invNum){
   if(!invoiceData)return;
+  if(!invoiceData.uid) invoiceData.uid=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+  const copy=()=>JSON.parse(JSON.stringify(invoiceData));
   // Avoid duplicate entries if the same invoice is shared/downloaded multiple times
   const existing=invoiceHistory.find(h=>h.type===type&&h.invNum===invNum);
   if(existing){
-    existing.invoiceData=JSON.parse(JSON.stringify(invoiceData));
+    if(existing.invoiceData!==invoiceData) existing.invoiceData=copy();
     existing.receipts=[...receipts];
     existing.jobPhotos=[...jobPhotos];
-    saveHistory();
-    return;
   }
-  invoiceHistory.unshift({
+  else invoiceHistory.unshift({
     type,
     invNum,
-    invoiceData:JSON.parse(JSON.stringify(invoiceData)),
+    invoiceData:copy(),
     receipts:[...receipts],
     jobPhotos:[...jobPhotos],
     created_at:new Date().toISOString()
   });
-  saveHistory();
+  // Only leave Uncompleted once it is safely stored in History.
+  if(!saveHistory()) return;
+  // From the History screen, a leftover Uncompleted copy may hold different edits, so keep it.
+  if(historyView) return;
+  const left=incompleteInvoices.filter(e=>!sameInvoice(e.invoiceData,invoiceData));
+  if(left.length!==incompleteInvoices.length){incompleteInvoices=left;saveIncomplete();}
+}
+// A correction to a finished invoice goes straight into History, so it can't be lost.
+function updateIfFinished(){
+  const h=historyView?historyView.entry:finishedEntry(invoiceData);
+  if(h) recordInvoiceHistory(h.type,h.invNum);
+  return !!h;
+}
+// Earlier versions kept finished invoices in Uncompleted too. Drop those, but only exact copies.
+function cleanUpFinished(){
+  const content=d=>JSON.stringify([d.bill_to_name,d.bill_to_address,d.job_address,d.date,d.invoice_date,d.notes||"",d.work_items||[],d.materials_items||[]]);
+  const left=incompleteInvoices.filter(e=>{
+    const h=e.kind!=="conversation"&&finishedEntry(e.invoiceData);
+    return !(h&&content(h.invoiceData)===content(e.invoiceData)&&(e.receipts||[]).join()===(h.receipts||[]).join()&&(e.jobPhotos||[]).join()===(h.jobPhotos||[]).join());
+  });
+  if(left.length!==incompleteInvoices.length){incompleteInvoices=left;saveIncomplete();}
 }
 
 function t(es,en){return lang==="es"?es:en;}
 
+function longDate(n){
+  return n.toLocaleDateString(lang==="es"?"es-US":"en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
+}
+// The AI has no clock, so it gets the phone's date with every message.
+function todayForPrompt(){
+  const day=back=>{const n=new Date();n.setHours(12,0,0,0);n.setDate(n.getDate()-back);return longDate(n);};
+  return `TODAY'S DATE: ${day(0)}
+Recent days, newest first: ${Array.from({length:14},(_,i)=>day(i+1)).join("; ")}
+DATES: When the user gives a relative date ("today", "yesterday", "last Friday", "hoy", "ayer", "anteayer", "el viernes pasado"), work it out from the list above. A weekday name means the most recent one before today. Never ask for the year of a relative date. After every date the user gives, start your next message by repeating the full date with weekday and year (for example "${day(1)}") so they can catch a mistake. In the summary write full dates; in the JSON write every date as M/D/YYYY.`;
+}
+// Backup for the same thing, in case a relative date still reaches the finished invoice.
+function resolveRelativeDate(text){
+  const s=norm(text), n=new Date();n.setHours(12,0,0,0);
+  const days={sunday:0,domingo:0,monday:1,lunes:1,tuesday:2,martes:2,wednesday:3,miercoles:3,thursday:4,jueves:4,friday:5,viernes:5,saturday:6,sabado:6};
+  let back=/^(today|hoy)$/.test(s)?0:/^(yesterday|ayer)$/.test(s)?1:/^(the day before yesterday|day before yesterday|anteayer|antier|antes de ayer)$/.test(s)?2:null;
+  const w=s.match(/^(?:last |this past |el )?([a-z]+)(?: pasado)?$/);
+  if(back===null&&w&&days[w[1]]!==undefined) back=(n.getDay()-days[w[1]]+7)%7||7;
+  if(back===null) return text;
+  n.setDate(n.getDate()-back);
+  return todayDate(n);
+}
 function getSystemPrompt(){
   const clientList=savedClients.length
     ?savedClients.map((c,i)=>`${i+1}. ${c.name} | ${c.address} | ${c.email}${c.phone?" | "+c.phone:""}`).join("\n")
@@ -919,7 +1002,7 @@ function getSystemPrompt(){
   const isGeneric=contractorInfo.mode==="generic";
 
   const clientSection=isGeneric
-    ? `CLIENTS — Saved clients:\n${clientList}\nIf the user picks "New client", the app will guide them through entering the client's details step by step — you do NOT need to ask for name/address/email/phone yourself. Just wait for the app to hand control back to you with the client's name.\nClient info can be edited anytime from the "Clients" tab at the top of the app.`
+    ? `CLIENTS — Saved clients:\n${clientList}\nIf the user picks "New client", the app will guide them through entering the client's details step by step — you do NOT need to ask for name/address/email/phone yourself. Just wait for the app to hand control back to you with the client's name.\nNever ask for a client's address, email or phone. If one is blank, leave it blank ("") in the JSON.\nClient info can be edited anytime from the "${t("Mis Clientes","My Clients")}" tab at the top of the app.`
     : `TYPE 1 — BPLW Management, PO Box 9395, Long Beach CA 90810
 - Andrew Whallon | andywhallon@yahoo.com | 562-882-8632
 - Richard Baisz | baisz@sbcglobal.net | 310-809-3856
@@ -929,11 +1012,13 @@ function getSystemPrompt(){
 TYPE 2 — Saved external clients:
 ${clientList}
 If the user picks "New client", the app will guide them through entering the client's details step by step — you do NOT need to ask for name/address/email/phone yourself. Just wait for the app to hand control back to you with the client's name.
-Client info can be edited anytime from the "Clients" tab at the top of the app.`;
+If the user picks "Different client", ask exactly "${t("¿Para quién es esta factura?","Who is this invoice for?")}" and use that client's own name and details as the bill-to.
+Never ask for a client's address, email or phone. If one is blank, leave it blank ("") in the JSON.
+Client info can be edited anytime from the "${t("Mis Clientes","My Clients")}" tab at the top of the app.`;
 
   const flowStep1=isGeneric
     ? (savedClients.length
-        ? `1. Ask "${lang==="es"?"¿Para quién es esta factura?":"Who is this invoice for?"}" The app will show saved client buttons, or a button to add a new client. Mention that existing client info can be edited anytime from the "Clients" tab at the top.`
+        ? `1. Ask "${lang==="es"?"¿Para quién es esta factura?":"Who is this invoice for?"}" The app will show saved client buttons, or a button to add a new client. Mention that existing client info can be edited anytime from the "${t("Mis Clientes","My Clients")}" tab at the top.`
         : `1. Tell the user there are no saved clients yet and you'll help them add one. Ask "${lang==="es"?"¿Para quién es esta factura?":"Who is this invoice for?"}" The app will show a button to add a new client.`)
     : `1. ${lang==="es"?"¿BPLW Management o un cliente diferente?":"BPLW Management or different client?"}
 2. ${lang==="es"?"¿Qué socio ordenó el trabajo? Puedes mencionar los nombres de los socios para mayor claridad.":"Which partner ordered? You may list the partner names for clarity."}`;
@@ -945,6 +1030,8 @@ Client info can be edited anytime from the "Clients" tab at the top of the app.`
 
 ${invoiceTypeDesc}
 
+${todayForPrompt()}
+
 CONTRACTOR: ${displayName}, ${contractorInfo.address}, Phone: ${contractorInfo.phone}
 
 ${clientSection}
@@ -954,7 +1041,7 @@ JOB ADDRESS: ${isGeneric?`Ask "${lang==="es"?"¿Cuál es la dirección del traba
 FLOW — ONE question at a time:
 ${flowStep1}
 ${jobAddressStepNum}. ${isGeneric?`Ask for the job address: "${lang==="es"?"¿Cuál es la dirección del trabajo?":"What's the job address?"}" The app will guide the user through entering it step by step.`:`Ask for the job address. Do NOT list addresses or streets in your response — just ask "${lang==="es"?"¿En qué dirección fue el trabajo?":"Which address was the job at?"}" The app will show address buttons.`}
-${invoiceType!=="materials"?`5. What work did you perform? Ask ONE TASK AT A TIME, in ${lang==="es"?"Spanish":"English"} (e.g. ${lang==="es"?'"¿Cuál fue la primera tarea y el precio?" luego "¿Alguna otra tarea? Si sí, ¿cuál y cuánto?"':'"What was the first task and price?" then "Any other tasks? If yes, what and how much?"'}). Repeat until done. Once the user says there are no more tasks, say exactly "${lang==="es"?"Listo. ¿Quieres agregar una foto del trabajo? Puedes agregarla ahora, o si prefieres, más adelante podrás regresar y agregarla al revisar la factura.":"Got it. Want to add a photo of the job? You can add it now, or you'll have a chance to go back and add it later when reviewing the invoice."}" The app will show photo buttons — wait for the user's response before continuing, then proceed to the next step.`:""}
+${invoiceType!=="materials"?`5. What work did you perform? Ask ONE TASK AT A TIME, in ${lang==="es"?"Spanish":"English"} (e.g. ${lang==="es"?'"¿Cuál fue la primera tarea y el precio?" luego "¿Alguna otra tarea? Si sí, ¿cuál y cuánto?"':'"What was the first task and price?" then "Any other tasks? If yes, what and how much?"'}). Repeat until done. Once the user says there are no more tasks, go straight to the next step. Never ask about or offer job photos — the app has its own photo screen after the interview.`:""}
 ${invoiceType!=="labor"?`${invoiceType==="materials"?"5":"6"}. ${lang==="es"?"¿Compraste materiales?":"Did you purchase materials?"} Walk through ONE RECEIPT AT A TIME, asking ONE QUESTION AT A TIME — do not combine multiple questions into one message, in ${lang==="es"?"Spanish":"English"}:
    a. "${lang==="es"?"¿Dónde lo compraste?":"Where did you buy it?"}" (vendor)
    b. "${lang==="es"?"¿Qué compraste?":"What did you buy?"}" (item/description)
@@ -1100,10 +1187,13 @@ function showManager(){
   document.getElementById("managerPanel").style.display="block";
   renderClientList();
 }
+// Until My Info is filled in, leaving any other screen always comes back to the setup step.
+function returnToSetup(){if(isFirstTimeUser()) resetChat();}
 function hideManager(){
   document.getElementById("managerPanel").style.display="none";
   document.getElementById("mainPanel").style.display="block";
   setActiveNavButton(null);
+  returnToSetup();
 }
 function showIncomplete(){
   hideAllPanels();
@@ -1146,7 +1236,6 @@ function previewSettingsLanguage(){
 }
 function showSettings(){
   hideAllPanels();
-  unhighlightMyInfoNavLink();
   setActiveNavButton("navSettings");
   document.getElementById("settingsPanel").style.display="block";
   document.getElementById("setFirstName").value=contractorInfo.firstName||"";
@@ -1172,12 +1261,7 @@ function hideSettings(){
   document.getElementById("settingsPanel").style.display="none";
   document.getElementById("mainPanel").style.display="block";
   setActiveNavButton(null);
-  // If the user backs out of Settings without saving during first-time onboarding, re-highlight
-  // the My Info nav link so there's still a clear way back in, rather than leaving them with
-  // no path forward.
-  if(isFirstTimeUser() && onboardingStage==="done"){
-    highlightMyInfoNavLink();
-  }
+  returnToSetup();
 }
 function saveSettingsForm(){
   const firstName=document.getElementById("setFirstName").value.trim();
@@ -1272,7 +1356,7 @@ function renderHistoryList(){
     const total=fmt(laborTotal+matTotal);
     return `<div class="incomplete-item" onclick="viewHistoryInvoice(${i})">
       <div class="incomplete-title">#${h.invNum} · ${dateStr} · ${customer}${street?" · "+street:""}</div>
-      <div class="incomplete-sub" style="display:flex;justify-content:space-between;align-items:center;"><span style="font-weight:700;color:#111;font-size:14px;">${total}</span><span>${t("Toca para ver","Tap to view")}</span></div>
+      <div class="incomplete-sub" style="display:flex;justify-content:space-between;align-items:center;"><span style="font-weight:700;color:#111;font-size:14px;">${total}</span><span><span class="finished-tag">✓ ${t("Terminada","Finished")}</span> · ${t("Toca para ver","Tap to view")}</span></div>
     </div>`;
   }).join("");
   if(ordered.length>historyShownCount){
@@ -1290,6 +1374,7 @@ let historyView=null;
 function closeHistoryView(){
   if(!historyView) return;
   const v=historyView;historyView=null;
+  currentCorrectionType=v.correctionType;
   document.getElementById("mainPanel").classList.remove("viewing-history");
   invoiceData=v.invoiceData;receipts=v.receipts;jobPhotos=v.jobPhotos;invoiceType=v.invoiceType;
   document.getElementById("invoiceArea").innerHTML=v.invoiceHtml;
@@ -1303,7 +1388,7 @@ function startNewInvoiceFromHistory(){
 function viewHistoryInvoice(i){
   const h=invoiceHistory[i];
   hideHistory();
-  historyView={entry:h,invoiceData,receipts,jobPhotos,invoiceType,invNum:h.invNum,
+  historyView={entry:h,correctionType:currentCorrectionType,invoiceData,receipts,jobPhotos,invoiceType,invNum:h.invNum,
     invoiceHtml:document.getElementById("invoiceArea").innerHTML,
     showJob:isShown("jobPhotoSection"),showReceipts:isShown("receiptSection")};
   document.getElementById("mainPanel").classList.add("viewing-history");
@@ -1317,8 +1402,43 @@ function viewHistoryInvoice(i){
 }
 function renderClientList(){
   const el=document.getElementById("clientList");
+  document.getElementById("btnAddNewClient").style.display="block";
+  document.getElementById("mgrBackBtn").style.display="block";
   if(!savedClients.length){el.innerHTML=`<div style="font-size:13px;color:#888;padding:8px 0;">${t("Aún no hay clientes guardados. Se guardarán automáticamente la próxima vez que crees una factura para un cliente nuevo.","No saved clients yet. They'll be saved automatically the next time you create an invoice for a new client.")}</div>`;return;}
-  el.innerHTML=savedClients.map((c,i)=>`<div class="client-row"><div class="client-info">${c.name}<span>${c.address}</span><span>${c.email}${c.phone?" · "+c.phone:""}</span></div><button class="del-btn" onclick="deleteClient(${i})">${t("Eliminar","Delete")}</button></div>`).join("");
+  el.innerHTML=savedClients.map((c,i)=>`<div class="client-row"><div class="client-info">${escapeHtml(c.name)}<span>${c.address?escapeHtml(c.address):t("Sin dirección todavía","No address yet")}</span><span>${escapeHtml([c.email,c.phone].filter(Boolean).join(" · "))}</span></div><div style="display:flex;gap:6px;"><button class="del-btn" onclick="editClient(${i})">${t("Editar","Edit")}</button><button class="del-btn" onclick="deleteClient(${i})">${t("Eliminar","Delete")}</button></div></div>`).join("");
+}
+function editClient(i){
+  const c=savedClients[i];
+  const field=(id,label,value,extra)=>`<label class="inv-label" for="${id}" style="display:block;margin-top:10px;">${label}</label><input type="text" id="${id}" class="edit-field-input" value="${escapeHtml(value||"")}" ${extra||""}>`;
+  document.getElementById("btnAddNewClient").style.display="none";
+  document.getElementById("mgrBackBtn").style.display="none";
+  document.getElementById("clientList").innerHTML=
+    field("editClientName",t("Nombre","Name"),c.name)+
+    field("editClientAddress",t("Dirección","Address"),c.address,`placeholder="123 Main St, Long Beach CA 90802"`)+
+    field("editClientEmail",t("Email (opcional)","Email (optional)"),c.email,`inputmode="email"`)+
+    field("editClientPhone",t("Teléfono (opcional)","Phone (optional)"),c.phone,`inputmode="tel"`)+
+    `<button class="edit-save-btn" id="saveClientBtn" style="margin-top:12px;" onclick="saveClientEdit(${i})">✓ ${t("Guardar Cambios","Save Changes")}</button>
+    <button class="action-btn-danger" id="cancelClientBtn" style="width:100%;margin-top:8px;" onclick="renderClientList()">${t("← Atrás, No Guardar","← Back, Do Not Save")}</button>`;
+}
+function saveClientEdit(i){
+  const c=savedClients[i], val=id=>document.getElementById(id).value.replace(/\s+/g," ").trim();
+  const name=val("editClientName"), other=findClient(name);
+  if(!norm(name)){alert(t("Se requiere el nombre.","A name is required."));return;}
+  if(other&&other!==c){alert(t(`Ya tienes un cliente llamado ${other.name}.`,`You already have a client named ${other.name}.`));return;}
+  if(name!==c.name){
+    // Job addresses are stored under the client's name, so they move with it.
+    const oldKey=getClientAddressKey(c.name);
+    let addrs=[];
+    try{addrs=JSON.parse(localStorage.getItem(oldKey)||"[]");}catch(e){}
+    if(oldKey!==getClientAddressKey(name)&&addrs.length){
+      addrs.forEach(a=>saveClientAddress(name,a));
+      try{localStorage.removeItem(oldKey);}catch(e){}
+    }
+    if(currentOrderedBy===c.name) currentOrderedBy=name;
+  }
+  Object.assign(c,{name,address:val("editClientAddress"),email:val("editClientEmail"),phone:formatPhone(val("editClientPhone"))});
+  saveClients();
+  renderClientList();
 }
 function deleteClient(i){savedClients.splice(i,1);saveClients();renderClientList();}
 function renderIncompleteList(){
@@ -1417,7 +1537,7 @@ function continueIncomplete(i){
 }
 
 function resetChat(){
-  chatTurn++;
+  chatTurn++;typedAnswerFor=null;
   messages=[];lastUserText="";lastStreet="";currentOrderedBy="";convStage="invoice_type";newAddrState=null;newClientState=null;guidedAddrState=null;addedFromManager=false;
   awaitingPhotoChoice=false;awaitingInvoiceTypeChoice=false;awaitingPostSaveChoice=false;
   closeHistoryView();
@@ -1429,6 +1549,7 @@ function resetChat(){
   document.getElementById("chatBox").innerHTML="";
   document.getElementById("chipArea").innerHTML="";
   document.getElementById("invoiceArea").innerHTML="";
+  document.getElementById("mainPanel").classList.toggle("setup",isFirstTimeUser());
   if(isFirstTimeUser()){
     showWelcomeMessage();
     return;
@@ -1462,24 +1583,17 @@ function showWelcomeMessage(){
   }
   // onboardingStage === "done"
   addAIMsg(t(
-    "Este app te ayuda a crear facturas profesionales con solo hablar — sin formularios complicados. Solo responde las preguntas y la factura se genera automáticamente.\n\nEl primer paso es ingresar tu información de negocio. Puedes ingresar tanto o tan poco como quieras por ahora — siempre puedes cambiarla después.\n\nToca \"Mis Datos\" arriba para comenzar.",
-    "This app helps you create professional invoices just by talking — no complicated forms. Just answer the questions and the invoice gets built automatically.\n\nThe first step is entering your business information. You can enter as much or as little as you want right now — it can always be changed later.\n\nTap \"My Info\" above to get started."
+    "Este app te ayuda a crear facturas profesionales con solo hablar — sin formularios complicados. Solo responde las preguntas y la factura se genera automáticamente.\n\nEl primer paso es ingresar tu información de negocio. Puedes ingresar tanto o tan poco como quieras por ahora — siempre puedes cambiarla después.\n\nToca \"Mis Datos\" aquí abajo para comenzar.",
+    "This app helps you create professional invoices just by talking — no complicated forms. Just answer the questions and the invoice gets built automatically.\n\nThe first step is entering your business information. You can enter as much or as little as you want right now — it can always be changed later.\n\nTap \"My Info\" below to get started."
   ));
-  document.getElementById("chipArea").innerHTML="";
+  const area=document.getElementById("chipArea");area.innerHTML="";
+  const btn=document.createElement("button");btn.className="setup-btn";btn.id="setupMyInfoBtn";
+  btn.textContent=t("Mis Datos","My Info");
+  btn.onclick=showSettings;
+  area.appendChild(btn);
   hideInputRow();
-  highlightMyInfoNavLink();
 }
 
-function highlightMyInfoNavLink(){
-  const el=document.getElementById("navSettings");
-  if(el) el.classList.add("attn-highlight");
-}
-function unhighlightMyInfoNavLink(){
-  const el=document.getElementById("navSettings");
-  if(el) el.classList.remove("attn-highlight");
-}
-
-// First-time setup: two plain buttons, each written in its own language.
 function showLanguageChips(choose){
   const area=document.getElementById("chipArea");area.innerHTML="";
   [["es","Español"],["en","English"]].forEach(([l,label])=>{
@@ -1545,9 +1659,10 @@ function showSavedClientChips(){
   const area=document.getElementById("chipArea");area.innerHTML="";
   savedClients.forEach(c=>{
     const chip=document.createElement("div");chip.className="chip";chip.textContent=c.name;
-    chip.onclick=()=>{currentOrderedBy=c.name;document.getElementById("userInput").value=c.name;sendMsg();};
+    chip.onclick=()=>{addUserMsg(c.name);useSavedClient(c);};
     area.appendChild(chip);
   });
+  typedAnswerFor="client";
   const nc=document.createElement("div");nc.className="chip new";nc.textContent=t("+ Nuevo cliente","+ New client");
   nc.onclick=()=>{startNewClient();};
   area.appendChild(nc);
@@ -1563,6 +1678,7 @@ function showAddressChips(){
       area.innerHTML="";
       convStage="tasks";
       showBackBtn(true);showMidSaveBtn(true);
+      typedAnswerFor=null;
       document.getElementById("userInput").value=addr.full;
       sendMsg();
     };
@@ -1575,6 +1691,7 @@ function showAddressChips(){
     startGuidedAddress("bplw",{clientName:currentOrderedBy});
   };
   area.appendChild(addChip);
+  typedAnswerFor="address";
 }
 
 function showStreetChips(){showAddressChips();}
@@ -1590,28 +1707,6 @@ function showReceiptPhotoChips(){
     awaitingPhotoChoice=false;
     pendingPhotoChipMsg="📷 Photo added";
     triggerPhoto("receipt");
-  };
-  const skipChip=document.createElement("div");skipChip.className="chip bw-chip";
-  skipChip.textContent=t("Omitir","Skip");
-  skipChip.onclick=()=>{
-    area.innerHTML="";
-    awaitingPhotoChoice=false;
-    document.getElementById("userInput").value=t("Omitir foto","Skip photo");
-    sendMsg();
-  };
-  area.appendChild(photoChip);area.appendChild(skipChip);
-}
-function showJobPhotoChips(){
-  const area=document.getElementById("chipArea");area.innerHTML="";
-  hideInputRow();
-  awaitingPhotoChoice=true;
-  const photoChip=document.createElement("div");photoChip.className="chip bw-chip";
-  photoChip.textContent=t("📷 Tomar foto","📷 Take photo");
-  photoChip.onclick=()=>{
-    area.innerHTML="";
-    awaitingPhotoChoice=false;
-    pendingPhotoChipMsg="📷 Photo added";
-    triggerPhoto("job");
   };
   const skipChip=document.createElement("div");skipChip.className="chip bw-chip";
   skipChip.textContent=t("Omitir","Skip");
@@ -1696,12 +1791,32 @@ let carriedNotes=""; // keeps the job notes if the user goes Back into the inter
 let stepMarks={}; // how many chat bubbles were showing when each of those screens opened (for Back)
 let awaitingPostSaveChoice=false; // true right after Save and Finish Later, until the user picks Continue or Return to main screen
 
-function finalizeInvoiceData(d){
+const isBplwName=name=>norm(name)==="bplw management"||norm(name)==="bplw";
+// Runs on every finished interview, so the customer and the job address are kept however they were entered.
+function rememberClientAndAddress(d){
+  // The AI sometimes writes a placeholder where the user left something blank.
+  ["bill_to_name","bill_to_address","bill_to_email","bill_to_phone"].forEach(k=>{
+    const v=String(d[k]||"").trim();
+    d[k]=/^[\[(].*[\])]$/.test(v)||/^(n a|none|blank|unknown|not provided|not given|not available|ninguna?|ninguno|en blanco|no proporcionad[ao]|desconocid[ao]|client name|client address|email|phone)?$/.test(norm(v))?"":v;
+  });
   if(d.bill_to_phone) d.bill_to_phone=formatPhone(d.bill_to_phone);
-  if(d.new_client&&d.new_client.name){
-    if(d.new_client.phone) d.new_client.phone=formatPhone(d.new_client.phone);
-    addClient(d.new_client);
+  let owner=d.ordered_by||"";
+  if(d.bill_to_name&&!isBplwName(d.bill_to_name)){
+    // The client chosen in the app is the right one even if the AI shortened the name.
+    const chosen=findClient(currentOrderedBy), a=norm(d.bill_to_name).split(" "), b=norm(currentOrderedBy).split(" ");
+    const c=chosen&&(a.every(x=>b.includes(x))||b.every(x=>a.includes(x)))
+      ?addClient({name:chosen.name,address:d.bill_to_address,email:d.bill_to_email,phone:d.bill_to_phone})
+      :addClient({name:d.bill_to_name,address:d.bill_to_address,email:d.bill_to_email,phone:d.bill_to_phone});
+    d.bill_to_name=c.name;
+    d.bill_to_address=d.bill_to_address||c.address;
+    d.bill_to_email=d.bill_to_email||c.email;
+    d.bill_to_phone=d.bill_to_phone||c.phone;
+    owner=c.name;
   }
+  if(owner&&d.job_address) saveClientAddress(owner,{id:"custom_"+Date.now(),display:d.job_address.split(",")[0].trim(),full:d.job_address});
+}
+function finalizeInvoiceData(d){
+  rememberClientAndAddress(d);
   setInvoiceDates(d);
   if(carriedNotes) d.notes=carriedNotes;
   pendingPhotoChipMsg=null;
@@ -1710,6 +1825,13 @@ function finalizeInvoiceData(d){
   showNotesStep();
 }
 
+// "Friday, 12/25/2026": the weekday makes a wrong date easy to notice.
+function dateWithWeekday(text){
+  const p=parseDateParts(text);
+  if(!p) return formatDisplayDate(text);
+  const day=new Date(p.y,p.m-1,p.d,12).toLocaleDateString(lang==="es"?"es-US":"en-US",{weekday:"long"});
+  return `${day}, ${formatDisplayDate(text)}`;
+}
 function hasLaborLines(d){return !!(d&&d.work_items&&d.work_items.length>0);}
 function todayDate(when){
   const n=when?new Date(when):new Date();
@@ -1828,6 +1950,7 @@ function isConfirmQuestion(reply){
 let chatTurn=0; // changes on every send, Back and reset, so a reply to an abandoned question is ignored
 async function callClaude(userText,isRetry){
   const turn=++chatTurn;
+  typedAnswerFor=null;
   if(!isRetry) messages.push({role:"user",content:userText});
   showTyping();
   document.getElementById("chipArea").innerHTML="";
@@ -1868,6 +1991,8 @@ async function callClaude(userText,isRetry){
           invoiceData=JSON.parse(jm[0]);
           // A materials-only invoice has no completion date, so never ask the user to fix one.
           if(invoiceType==="materials") invoiceData.date="";
+          invoiceData.date=resolveRelativeDate(invoiceData.date);
+          (invoiceData.materials_items||[]).forEach(m=>{m.date=resolveRelativeDate(m.date);});
           const missingYearDates=findMissingYearDates(invoiceData);
           if(missingYearDates.length>0){
             const first=missingYearDates[0];
@@ -1983,10 +2108,6 @@ function smartChips(reply){
   // Receipt photo prompt
   if(lower.includes("add a photo of this receipt")||lower.includes("agregar una foto de este recibo")){
     showReceiptPhotoChips(); return;
-  }
-  // Job photo prompt
-  if(lower.includes("add a photo of the job")||lower.includes("agregar una foto del trabajo")){
-    showJobPhotoChips(); return;
   }
   // Yes/No
   if(lower.includes("another task")||lower.includes("any other task")||lower.includes("another receipt")||lower.includes("any other receipt")||lower.includes("did you purchase materials")||lower.includes("did you buy materials")||lower.includes("otra tarea")||lower.includes("otro recibo")||lower.includes("compraste materiales")){
@@ -2185,8 +2306,8 @@ function stripMarkdown(text){return text.replace(/\*\*([^*]+)\*\*/g,'$1').replac
 function formatAIText(text){
   // Add line breaks before numbered list items
   return text
-    .replace(/\s+(\d+\.\s)/g, '\n$1')
-    .replace(/:\s+(\d+\.\s)/g, ':\n$1')
+    .replace(/\s+(\d{1,2}\.\s)/g, '\n$1')
+    .replace(/:\s+(\d{1,2}\.\s)/g, ':\n$1')
     .trim();
 }
 function addAIMsg(text){
@@ -2247,7 +2368,7 @@ function goBack(){
     }
   }
   if(messages.length < 2) return;
-  chatTurn++;
+  chatTurn++;typedAnswerFor=null;
   const prev=STAGE_PREV[convStage]||"invoice_type";
   // Remove the last exchange. After a failed send there is only the user's half to remove.
   // A finished-invoice reply (JSON) is never a step the user saw, so skip past it too.
@@ -2290,13 +2411,6 @@ function showInputRow(){
   if(el) el.classList.remove("hidden");
 }
 function handleNextStep(){
-  if(isFirstTimeUser() && (onboardingStage==="lang"||onboardingStage==="invoiceLang")){
-    addAIMsg(t(
-      "Toca Español o English para continuar.",
-      "Tap Español or English to continue."
-    ));
-    return;
-  }
   if(awaitingPostSaveChoice){
     addAIMsg(t(
       "Por favor elige una opción arriba: seguir con esta factura, o volver a la pantalla principal.",
@@ -2305,7 +2419,7 @@ function handleNextStep(){
     return;
   }
   if(draftStep==="notes"){submitNotes();return;}
-  if(draftStep==="photos"){showInvoicePreview(invoiceData);return;}
+  if(draftStep==="photos"){updateIfFinished();showInvoicePreview(invoiceData);return;}
   if(awaitingInvoiceTypeChoice){
     addAIMsg(t(
       "Primero elige un tipo de factura: Trabajo y Materiales, Solo Trabajo, o Solo Materiales.",
@@ -2324,11 +2438,11 @@ function handleNextStep(){
   sendMsg();
 }
 function sendMsg(){
+  const inp=document.getElementById("userInput");const text=inp.value.trim();if(!text)return;
   showInputRow();
   awaitingPhotoChoice=false;
   awaitingInvoiceTypeChoice=false;
   awaitingPostSaveChoice=false;
-  const inp=document.getElementById("userInput");const text=inp.value.trim();if(!text)return;
   lastUserText=text;
   // Unified guided address flow takes priority — it can be active alongside newClientState
   // (e.g. mid-way through collecting a new client's address)
@@ -2349,7 +2463,15 @@ function sendMsg(){
     handleNewClientInput(text);
     return;
   }
-  addUserMsg(text);inp.value="";callClaude(text,false);
+  addUserMsg(text);inp.value="";
+  if(typedAnswerFor==="client"&&handleTypedClient(text)) return;
+  if(typedAnswerFor==="address"&&handleTypedJobAddress(text)) return;
+  // A partner's name typed instead of tapped
+  if(contractorInfo.mode==="bplw"&&!currentOrderedBy){
+    const partner=BPLW_PARTNERS.find(p=>norm(p.name)===norm(text)||norm(p.name).split(" ")[0]===norm(text));
+    if(partner) currentOrderedBy=partner.name;
+  }
+  callClaude(text,false);
 }
 document.getElementById("userInput").addEventListener("keydown",e=>{if(e.key==="Enter")sendMsg();});
 
@@ -2515,7 +2637,7 @@ const MONTH_NAMES={jan:1,january:1,ene:1,enero:1,feb:2,february:2,febrero:2,mar:
   nov:11,november:11,noviembre:11,dec:12,december:12,dic:12,diciembre:12};
 function parseDateParts(dateStr){
   if(!dateStr||typeof dateStr!=="string") return null;
-  const s=dateStr.trim().toLowerCase();
+  const s=dateStr.trim().toLowerCase().replace(/^(sunday|monday|tuesday|wednesday|thursday|friday|saturday|domingo|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado),?\s+/,"");
   const fullYear=y=>{const n=parseInt(y,10);return y.length<=2?2000+n:n;};
   const ok=(m,d,y)=>(m>=1&&m<=12&&d>=1&&d<=31&&y>=1900&&y<=2100)?{m,d,y}:null;
   let r;
@@ -2562,6 +2684,8 @@ function languageMismatchNotice(){
 }
 
 function showInvoicePreview(d,viewNum){
+  if(!viewNum&&historyView) viewNum=historyView.invNum;
+  const finished=!viewNum&&finishedEntry(d);
   const area=document.getElementById("invoiceArea");
   const laborTotal=(d.work_items||[]).reduce((s,i)=>s+parseFloat(i.amount),0);
   const matTotal=(d.materials_items||[]).reduce((s,i)=>s+parseFloat(i.amount),0);
@@ -2571,15 +2695,15 @@ function showInvoicePreview(d,viewNum){
   const displayName=contractorDisplayName(contractorInfo);
   const notice=languageMismatchNotice();
   const completed=completionDateOf(d);
-  const completedHtml=completed?`<div><span class="inv-label">${t("Trabajo Completado","Job Completed")}</span>&nbsp;${escapeHtml(formatDisplayDate(completed))}</div>`:"";
+  const completedHtml=completed?`<div><span class="inv-label">${t("Trabajo Completado","Job Completed")}</span>&nbsp;${escapeHtml(dateWithWeekday(completed))}</div>`:"";
   const notesHtml=d.notes?`<hr class="inv-sep">
       <div class="inv-label">${t("Notas","Notes")}</div>
       <div class="inv-notes">${escapeHtml(d.notes)}</div>`:"";
-  const buttonsHtml=type=>`${!viewNum?`<button class="draft-btn draft-btn-correct" onclick="showCorrectionMenu('${type}')">✏️ ${t("Algo necesita corrección","Something needs correcting")}</button>`:""}
+  const buttonsHtml=type=>`<button class="draft-btn draft-btn-correct" onclick="showCorrectionMenu('${type}')">✏️ ${t("Algo necesita corrección","Something needs correcting")}</button>
       <button class="draft-btn draft-btn-pdf" onclick="generatePDF('${type}',${viewNum||"null"})">📄 ${t("Ver PDF de la Factura","View Invoice PDF")}</button>
       <button class="text-btn" onclick="shareInvoicePDF('${type}',${viewNum||"null"})">📤 ${t("Compartir Factura","Share Invoice")}</button>
-      ${!viewNum?`<button class="draft-btn draft-btn-save" onclick="saveForLater()">💾 ${t("Guardar Factura","Save Invoice")}</button>`
-        :`<button class="draft-btn draft-btn-correct" id="changeNumberBtn" onclick="showNumberEditor('${type}')">✏️ ${t("Cambiar Número de Factura","Change Invoice Number")}</button>`}`;
+      ${viewNum?"":finished?`<button class="draft-btn draft-btn-save" id="finishedBtn" onclick="showHistory()">✓ ${t("Terminada — Ver en Historial","Finished — See in History")}</button>`
+        :`<button class="draft-btn draft-btn-save" onclick="saveForLater()">💾 ${t("Guardar Factura","Save Invoice")}</button>`}`;
   if(!viewNum) setDraftStep("draft");
   let html="";
 
@@ -2592,7 +2716,7 @@ function showInvoicePreview(d,viewNum){
       <hr class="inv-sep">
       <div class="inv-label">${t("De","From")}</div><div>${displayName}<br>${contractorInfo.address}<br>${contractorInfo.phone}</div>
       <hr class="inv-sep">
-      <div class="inv-label">${t("Facturar A","Bill To")}</div><div><strong>${d.bill_to_name}</strong><br>${d.bill_to_address}<br>${d.bill_to_email}<br>${d.bill_to_phone||""}</div>
+      <div class="inv-label">${t("Facturar A","Bill To")}</div><div>${billToHtml(d)}</div>
       <hr class="inv-sep">
       ${d.ordered_by?`<div><span class="inv-label">${t("Ordenado Por","Ordered By")}</span>&nbsp;${d.ordered_by}</div>`:""}
       <div><span class="inv-label">${t("Dirección del Trabajo","Job Address")}</span>&nbsp;${d.job_address}</div>
@@ -2622,7 +2746,7 @@ function showInvoicePreview(d,viewNum){
       <hr class="inv-sep">
       <div class="inv-label">${t("De","From")}</div><div>${displayName}<br>${contractorInfo.address}<br>${contractorInfo.phone}</div>
       <hr class="inv-sep">
-      <div class="inv-label">${t("Facturar A","Bill To")}</div><div><strong>${d.bill_to_name}</strong><br>${d.bill_to_address}<br>${d.bill_to_email}<br>${d.bill_to_phone||""}</div>
+      <div class="inv-label">${t("Facturar A","Bill To")}</div><div>${billToHtml(d)}</div>
       <hr class="inv-sep">
       ${d.ordered_by?`<div><span class="inv-label">${t("Ordenado Por","Ordered By")}</span>&nbsp;${d.ordered_by}</div>`:""}
       <div><span class="inv-label">${t("Dirección del Trabajo","Job Address")}</span>&nbsp;${d.job_address}</div>
@@ -2645,7 +2769,7 @@ function showInvoicePreview(d,viewNum){
       <hr class="inv-sep">
       <div class="inv-label">${t("De","From")}</div><div>${displayName}<br>${contractorInfo.address}<br>${contractorInfo.phone}</div>
       <hr class="inv-sep">
-      <div class="inv-label">${t("Facturar A","Bill To")}</div><div><strong>${d.bill_to_name}</strong><br>${d.bill_to_address}<br>${d.bill_to_email}<br>${d.bill_to_phone||""}</div>
+      <div class="inv-label">${t("Facturar A","Bill To")}</div><div>${billToHtml(d)}</div>
       <hr class="inv-sep">
       ${d.ordered_by?`<div><span class="inv-label">${t("Ordenado Por","Ordered By")}</span>&nbsp;${d.ordered_by}</div>`:""}
       <div><span class="inv-label">${t("Dirección del Trabajo","Job Address")}</span>&nbsp;${d.job_address}</div>
@@ -2674,6 +2798,7 @@ function showCorrectionMenu(type){
   currentCorrectionType=type;
   const fields=[
     {label:t("Socio / Cliente","Partner / Client"),key:"ordered_by"},
+    {label:t("Dirección del Cliente","Client's Address"),key:"bill_to_address"},
     {label:t("Dirección del Trabajo","Job Address"),key:"job_address"},
     {label:t("Fecha de la Factura","Invoice Date"),key:"invoice_date"},
   ];
@@ -2682,7 +2807,7 @@ function showCorrectionMenu(type){
   if(type==="materials"||type==="both") fields.push({label:t("Materiales / Recibos","Materials / Receipts"),key:"materials_items"});
   fields.push({label:t("Notas","Notes"),key:"notes"});
 
-  showBackBtn(false); // this screen has its own Cancel
+  if(!historyView) showBackBtn(false); // this screen has its own Cancel
   const area=document.getElementById("invoiceArea");
   const html=`<div class="invoice-preview">
     <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;">${t("¿Qué necesita corrección?","What needs to be corrected?")}</h3>
@@ -2697,6 +2822,9 @@ function showCorrectionMenu(type){
 }
 
 let currentCorrectionType=null;
+function billToHtml(d){
+  return `<strong>${escapeHtml(d.bill_to_name||"")}</strong>`+[d.bill_to_address,d.bill_to_email,d.bill_to_phone].filter(Boolean).map(x=>"<br>"+escapeHtml(x)).join("");
+}
 
 // Works for the draft on screen and for an invoice opened from History.
 function shownInvoiceNumber(type){
@@ -2705,12 +2833,11 @@ function shownInvoiceNumber(type){
 function showNumberEditor(type){
   if(!invoiceData) return;
   const area=document.getElementById("invoiceArea");
-  const back=historyView?"showInvoicePreview(invoiceData,historyView.invNum)":`showCorrectionMenu('${type}')`;
   area.innerHTML=`<div class="invoice-preview">
     <div class="edit-field-section"><label class="inv-label" for="editNumberInput">${t("Número de Factura","Invoice Number")}</label>
       <input type="text" inputmode="numeric" id="editNumberInput" class="edit-field-input" value="${shownInvoiceNumber(type)}"></div>
     <button class="edit-save-btn" onclick="saveNumberEdit('${type}')">✓ ${t("Guardar Cambios","Save Changes")}</button>
-    <button class="action-btn-danger" style="width:100%;margin-top:8px;" onclick="${back}">${t("← Atrás, No Guardar","← Back, Do Not Save")}</button>
+    <button class="action-btn-danger" style="width:100%;margin-top:8px;" onclick="showCorrectionMenu('${type}')">${t("← Atrás, No Guardar","← Back, Do Not Save")}</button>
   </div>`;
   if(area.scrollIntoView) area.scrollIntoView({behavior:"smooth",block:"start"});
 }
@@ -2722,7 +2849,7 @@ function saveNumberEdit(type){
     if(invoiceNumberOwner(n)){alertInvoiceNumberUsed(n);return;}
     // The same invoice can also be in History, in Uncompleted and open as the current draft.
     // Change every copy, so the old number doesn't stay behind on one of them.
-    const same=x=>!!x&&(x===invoiceData||(x.assignedInvNum===old&&x.job_address===invoiceData.job_address&&x.bill_to_name===invoiceData.bill_to_name));
+    const same=x=>sameInvoice(x,invoiceData);
     const hist=invoiceHistory.filter(h=>h.type===type&&h.invNum===old&&same(h.invoiceData));
     if(historyView&&!hist.includes(historyView.entry)) hist.push(historyView.entry);
     const copies=[...hist.map(h=>h.invoiceData),...incompleteInvoices.map(e=>e.invoiceData),historyView&&historyView.invoiceData].filter(same);
@@ -2750,10 +2877,13 @@ function showFieldEditor(key){
   if(key==="date"||key==="invoice_date"){
     const label=key==="date"?t("Fecha en que se Completó el Trabajo","Job Completion Date"):t("Fecha de la Factura","Invoice Date");
     bodyHtml=`<label class="inv-label">${label}</label>
-      <input type="text" id="editFieldInput" class="edit-field-input" value="${(key==="date"?(d.date||""):invoiceDateOf(d)).replace(/"/g,"&quot;")}">`;
+      <input type="text" id="editFieldInput" class="edit-field-input" value="${(key==="date"?(historyView?completionDateOf(d):(d.date||"")):invoiceDateOf(d)).replace(/"/g,"&quot;")}">`;
   } else if(key==="notes"){
     bodyHtml=`<label class="inv-label">${t("Notas (el cliente las verá)","Notes (the client will see these)")}</label>
       <textarea id="editFieldInput" class="notes-input" style="margin-top:4px;">${escapeHtml(d.notes||"")}</textarea>`;
+  } else if(key==="bill_to_address"){
+    bodyHtml=`<label class="inv-label">${t("Dirección del Cliente","Client's Address")}</label>
+      <input type="text" id="editFieldInput" class="edit-field-input" value="${escapeHtml(d.bill_to_address||"")}" placeholder="123 Main St, Long Beach CA 90802">`;
   } else if(key==="job_address"){
     bodyHtml=`<label class="inv-label">${t("Dirección del Trabajo","Job Address")}</label>
       <input type="text" id="editFieldInput" class="edit-field-input" value="${(d.job_address||"").replace(/"/g,"&quot;")}">`;
@@ -2825,9 +2955,18 @@ function selectEditPartner(el){
 
 function saveFieldEdit(key){
   const d=invoiceData;
+  // Invoices from before invoice_date existed kept their invoice date in "date".
+  if(historyView&&!d.invoice_date){d.invoice_date=d.date||"";d.date="";}
   if(key==="notes"){
     d.notes=document.getElementById("editFieldInput").value.trim();
-    carriedNotes=d.notes;
+    if(!historyView) carriedNotes=d.notes;
+  } else if(key==="bill_to_address"){
+    d.bill_to_address=document.getElementById("editFieldInput").value.replace(/\s+/g," ").trim();
+    // Keep it for next time too
+    if(d.bill_to_address&&d.bill_to_name&&!isBplwName(d.bill_to_name)){
+      addClient({name:d.bill_to_name,email:d.bill_to_email,phone:d.bill_to_phone}).address=d.bill_to_address;
+      saveClients();
+    }
   } else if(key==="date"||key==="invoice_date"){
     const newDate=document.getElementById("editFieldInput").value.trim();
     if(newDate&&!dateHasYear(newDate)){
@@ -2878,6 +3017,11 @@ function saveFieldEdit(key){
     }
     d.materials_items=items;
   }
+  if(updateIfFinished()) addAIMsg(t(
+    "✓ Corrección guardada en Historial. Si ya enviaste esta factura, compártela otra vez.",
+    "✓ Correction saved in History. If you already sent this invoice, share it again."
+  ));
+  if(historyView) historyView.numbersChanged=true; // the current draft may be a copy of this invoice
   showInvoicePreview(d);
 }
 
@@ -2906,7 +3050,9 @@ function storeDraft(){
   return -1;
 }
 function saveForLater(){
-  if(!invoiceData||storeDraft()<0) return;
+  if(!invoiceData) return;
+  if(updateIfFinished()){showAsFinished();return;}
+  if(storeDraft()<0) return;
   const btn=document.querySelector("#invoiceArea .draft-btn-save");
   if(btn) btn.textContent=t("✓ Factura Guardada","✓ Invoice Saved");
   addAIMsg(t(
@@ -2922,6 +3068,11 @@ function saveConversationForLater(){
   if(draftStep){
     // The interview is over (notes or photos screen), so save the draft itself.
     if(draftStep==="notes") keepTypedNotes();
+    if(updateIfFinished()){
+      resetChat();
+      addAIMsg(t("✓ Factura guardada. Está en Historial, marcada como Terminada.","✓ Invoice saved. It's in History, marked Finished."));
+      return;
+    }
     const at=storeDraft();
     if(at<0) return;
     setDraftStep(null);
@@ -3074,7 +3225,7 @@ async function buildPDF(type,forceNum){
   let isFreshAssignment=false;
   if(forceNum){
     invNum=forceNum;
-  } else if(invoiceData.assignedInvNum){
+  } else if(invoiceData.assignedInvNum&&!invoiceHistory.some(h=>h.invNum===invoiceData.assignedInvNum&&!sameInvoice(h.invoiceData,invoiceData))){
     invNum=invoiceData.assignedInvNum;
   } else {
     invNum=nextInvoiceNumber(type);
@@ -3090,7 +3241,7 @@ async function buildPDF(type,forceNum){
   secLabel("Bill To");
   doc.setFontSize(10);doc.setFont("helvetica","bold");doc.setTextColor(20);doc.text(d.bill_to_name,M,y);y+=14;
   doc.setFont("helvetica","normal");doc.setTextColor(60);
-  const addrLines=doc.splitTextToSize(d.bill_to_address,cw);doc.text(addrLines,M,y);y+=addrLines.length*14;
+  if(d.bill_to_address){const addrLines=doc.splitTextToSize(d.bill_to_address,cw);doc.text(addrLines,M,y);y+=addrLines.length*14;}
   if(d.bill_to_email){doc.text(d.bill_to_email,M,y);y+=14;}
   if(d.bill_to_phone){doc.text(d.bill_to_phone,M,y);y+=14;}
   y+=8;
@@ -3172,6 +3323,7 @@ async function buildPDF(type,forceNum){
   return {doc,fname,isLabor,isCombined,invNum,isFreshAssignment};
 }
 
+function showAsFinished(){if(!historyView&&draftStep==="draft") showInvoicePreview(invoiceData);}
 async function generatePDF(type,forceNum){
   // Open the target window SYNCHRONOUSLY, before any async work, since mobile browsers
   // (Chrome on Android especially) block window.open() calls that happen after a delay —
@@ -3192,6 +3344,7 @@ async function generatePDF(type,forceNum){
     window.open(blobUrl,"_blank")||(window.location.href=blobUrl);
   }
   recordInvoiceHistory(type,invNum);
+  showAsFinished();
   addAIMsg(t(
     `📄 Factura generada. Si quieres guardar una copia, usa la opción de descarga de tu navegador, o toca "Compartir Factura".`,
     `📄 Invoice generated. If you'd like to save a copy, use your browser's download option, or tap "Share Invoice".`
@@ -3211,6 +3364,7 @@ async function shareInvoicePDF(type,forceNum){
     try{
       await navigator.share({files:[file],title:fname,text:shareText});
       recordInvoiceHistory(type,invNum);
+      showAsFinished();
       addAIMsg("📤 Invoice shared!");
     }catch(e){
       if(e.name!=="AbortError") addAIMsg(t(
@@ -3222,6 +3376,7 @@ async function shareInvoicePDF(type,forceNum){
     // Fallback: browser doesn't support sharing files (e.g. desktop) — fall back to download
     doc.save(fname);
     recordInvoiceHistory(type,invNum);
+    showAsFinished();
     addAIMsg(`📄 Your browser doesn't support direct sharing — PDF downloaded instead: ${fname}.`);
   }
   document.getElementById("chatBox").scrollTop=document.getElementById("chatBox").scrollHeight;
@@ -3276,6 +3431,7 @@ function hideAddressManager(){
   document.getElementById("addressManagerPanel").style.display="none";
   document.getElementById("mainPanel").style.display="block";
   setActiveNavButton(null);
+  returnToSetup();
 }
 function renderAddressManager(){
   const clientName=document.getElementById("addrClientSelect").value;
@@ -3408,6 +3564,8 @@ function startAddressManagerAdd(){
   currentOrderedBy=clientName;
   hideAddressManager();
   document.getElementById("chatBox").innerHTML="";
+  document.getElementById("mainPanel").classList.remove("setup");
+  showInputRow();
   startGuidedAddress(contractorInfo.mode==="generic"?"client_addr_manager":"bplw",{clientName});
 }
 
@@ -3416,7 +3574,7 @@ function applyContractorInfoToHeader(){
   document.getElementById("headerTitleText").textContent=displayName;
   document.title=displayName;
 }
-window.onload=()=>{applyContractorInfoToHeader();showLanguageChoices();resetChat();};
+window.onload=()=>{cleanUpFinished();applyContractorInfoToHeader();showLanguageChoices();resetChat();};
 </script>
 </body>
 </html>
