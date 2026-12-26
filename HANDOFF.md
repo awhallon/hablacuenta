@@ -220,13 +220,12 @@ So email and phone are no longer asked in the interview.
 - Also fixed on the way: "unit 5" printed as "Unit unit 5"; a zip code before a period
   broke onto a new line; an old draft sharing a number could overwrite another
   invoice in History.
-- "Make a correction now" (Andy's photo, 2026-12-26): BUILT and tested, NOT pushed (waiting
-  for Andy). It used to say "Done!" and go to notes. It now opens the corrections right away,
+- "Make a correction now" (Andy's photo, 2026-12-26): DONE, pushed to main. It used to say "Done!" and go to notes. It now opens the corrections right away,
   each showing its current value, then continues to notes. A typed answer that isn't a clear
   yes opens them too. Back disappears after a correction, so the correction can't be lost.
   Also fixed: the date and amount boxes ran off the screen when correcting receipts on a phone.
-- "+ New Invoice" after finishing (Andy's photo, 2026-12-26: "no way forward"): BUILT and
-  tested, NOT pushed. Shown only once the invoice is in History or saved, so it can't throw
+- "+ New Invoice" after finishing (Andy's photo, 2026-12-26: "no way forward"): DONE,
+  pushed to main. Shown only once the invoice is in History or saved, so it can't throw
   away unsaved work. This partly reverses Batch B's "Delete Start New Invoice".
 - "Partner / Client" correction: DONE 2026-12-26, pushed to main.
   It now changes the Bill To name, address, email and phone too, and works for drafts and
