@@ -216,7 +216,7 @@ So email and phone are no longer asked in the interview.
 - Also fixed on the way: "unit 5" printed as "Unit unit 5"; a zip code before a period
   broke onto a new line; an old draft sharing a number could overwrite another
   invoice in History.
-- "Partner / Client" correction: BUILT and tested 2026-12-26, NOT pushed (waiting for Andy).
+- "Partner / Client" correction: DONE 2026-12-26, pushed to main.
   It now changes the Bill To name, address, email and phone too, and works for drafts and
   from History. A new typed name is saved to My Clients with a blank address, never the old
   client's. In BPLW mode the list shows partners and your own clients, so a bill can be
