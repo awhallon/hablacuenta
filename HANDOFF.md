@@ -158,6 +158,42 @@ fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home sc
    - Not solved: clients, job addresses, History and drafts stay on the old phone.
      Moving them (backup/restore) is a separate idea, not decided.
 
+**From the outside AI tester (live site), sent by Andy 2026-12-26. Reproduce each
+problem before changing anything. Plan first; build only after Andy says proceed.**
+C1. Typed customer names are forgotten. currentOrderedBy is set only when a button
+    is tapped, so a typed name saves no client and no job address, though the app
+    says "I'll remember it". Save both, however the name is entered, and offer
+    them as buttons next time. Never create duplicates.
+C2. Duplicate invoice numbers after a canceled share: BUILT (item 4), not pushed.
+C3. Corrections after the PDF lost when the app closes: BUILT (item 4), not pushed.
+C4. Address entry: if someone types a full address, use all of it and ask only for
+    what's missing. Understand "no unit" / "sin unidad".
+C5. Give the AI today's date from the phone, so "yesterday", "ayer" and "last
+    Friday" work. Show the full date so the user can catch a mistake.
+C6. Ask for job photos only once: remove the question in the interview, keep the
+    photo screen.
+C7. The AI calls the tab "Clients". Use "My Clients" / "Mis Clientes".
+C8. Setup: hide Next Step when it does nothing. (Confirms item 2.)
+C9. Save Invoice: an invoice whose PDF was made should be only in History, marked
+    finished. Only unfinished ones belong in Uncompleted. (Answers the open
+    question about where Save Invoice should go.)
+CHECK ONLY: the tester saw garbled Spanish letters ("ÂĄHola") in one AI reply. Try
+    to reproduce. If it can't be, say so and change nothing.
+
+**Reproduction results, 2026-12-26 (live version, simulated AI replies; no app code changed):**
+C1, C4, C5, C6, C7, C8, C9 all reproduced. C2 and C3 reproduced earlier.
+- C1: typed "Maria Lopez": 0 clients and 0 addresses saved, yet the app says "I'll
+  remember it".
+- C4: typed "123 Main St, Long Beach CA 90802" then "no unit": the address became
+  "123 Main St, Long Beach CA 90802 Unit no unit, Long Beach CA 90802".
+- C8: Next Step adds no message and brings the hidden text box back.
+- C9: after View PDF + Save Invoice, the invoice is in both History and Uncompleted.
+- Garbled letters: NOT reproduced. The real server code and the live page in Chromium
+  gave clean Spanish, even with the reply cut into single bytes. "ÂĄHola" is exactly
+  what "¡Hola" looks like when a program reads it as Latin-2, so the tester's
+  own tool is the likely cause. The live AI server couldn't be reached from here.
+**Status: plan sent, waiting for Andy to say "proceed".**
+
 ### PROPOSE ONLY (do not build) — PROPOSAL WRITTEN 2026-12-23, waiting on Andy
 - Stop strangers using the server and spending Andy's Anthropic credits.
 
