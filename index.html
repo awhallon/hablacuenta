@@ -105,15 +105,21 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 #historyViewBackBtn{display:none;}
 #mainPanel.viewing-history #historyViewBackBtn{display:block;}
 .new-invoice-btn{width:100%;margin-top:1.5rem;padding:14px;border-radius:12px;border:none;background:#111;color:#fff;cursor:pointer;font-size:15px;font-weight:600;}
+.correct-now{display:block;font-size:13px;font-weight:400;color:#555;margin-top:2px;overflow-wrap:anywhere;}
 .correct-btn{width:100%;margin-top:8px;padding:10px;border-radius:12px;border:1.5px solid #F59E0B;background:#FFFBEB;color:#92400E;cursor:pointer;font-size:13px;font-weight:500;}
 .edit-field-section{margin-top:14px;}
 .edit-field-input{width:100%;padding:9px;border-radius:8px;border:1px solid #E5E7EB;font-size:13px;margin-top:4px;}
 .edit-line-row{display:flex;gap:6px;align-items:center;margin-top:6px;}
-.edit-line-row input{padding:8px;border-radius:8px;border:1px solid #E5E7EB;font-size:13px;}
+.edit-line-row input{min-width:0;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid #E5E7EB;font-size:13px;}
 .edit-line-row .ln-desc{flex:3;}
 .edit-line-row .ln-vendor{flex:2;}
 .edit-line-row .ln-date{flex:2;}
-.edit-line-row .ln-amt{flex:1;min-width:0;}
+.edit-line-row .ln-amt{flex:0 0 84px;}
+/* A receipt has four boxes: too many for one line on a phone, so it takes two */
+.edit-line-row.receipt{flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid #eee;}
+.edit-line-row.receipt .ln-vendor{flex:1 1 38%;}
+.edit-line-row.receipt .ln-desc{flex:1 1 50%;}
+.edit-line-row.receipt .ln-date{flex:1 1 100px;}
 .edit-line-del{background:none;border:none;color:#DC2626;font-size:18px;cursor:pointer;padding:4px 6px;flex-shrink:0;}
 .edit-add-row-btn{width:100%;margin-top:8px;padding:8px;border-radius:8px;border:1.5px dashed #9CA3AF;background:transparent;color:#6B7280;cursor:pointer;font-size:13px;}
 .edit-save-btn{width:100%;margin-top:14px;padding:12px;border-radius:12px;border:1.5px solid #1D9E75;background:#F0FDF9;color:#0F6E56;cursor:pointer;font-size:14px;font-weight:600;}
@@ -1162,7 +1168,7 @@ function setInvoiceLang(l){
   // when generated. Update the invoice preview (if one is showing) so the language-mismatch
   // notice reflects the new setting immediately.
   if(historyView) showInvoicePreview(invoiceData,historyView.invNum);
-  else if(invoiceData&&draftStep!=="notes"&&draftStep!=="photos") showInvoicePreview(invoiceData);
+  else if(invoiceData&&!["notes","photos","fix"].includes(draftStep)) showInvoicePreview(invoiceData);
 }
 
 const ALL_PANEL_IDS=["mainPanel","managerPanel","incompletePanel","historyPanel","settingsPanel","addressManagerPanel"];
@@ -1380,6 +1386,7 @@ function closeHistoryView(){
   document.getElementById("invoiceArea").innerHTML=v.invoiceHtml;
   setPhotoSections(v.showJob,v.showReceipts);
   if(v.numbersChanged&&invoiceData&&draftStep==="draft") showInvoicePreview(invoiceData);
+  if(v.numbersChanged&&invoiceData&&draftStep==="fix") showCorrectionMenu(invoiceType);
 }
 function startNewInvoiceFromHistory(){
   hideHistory();
@@ -1537,7 +1544,7 @@ function continueIncomplete(i){
 }
 
 function resetChat(){
-  chatTurn++;typedAnswerFor=null;
+  chatTurn++;typedAnswerFor=null;confirmPending=fixRequested=fixesMade=false;
   messages=[];lastUserText="";lastStreet="";currentOrderedBy="";convStage="invoice_type";newAddrState=null;newClientState=null;guidedAddrState=null;addedFromManager=false;
   awaitingPhotoChoice=false;awaitingInvoiceTypeChoice=false;awaitingPostSaveChoice=false;
   closeHistoryView();
@@ -1783,9 +1790,13 @@ function showAIYearQuestionChips(){
   area.appendChild(wrap);
 }
 
-// After the interview the app walks through three screens of its own: "notes" -> "photos" -> "draft".
+// After the interview the app walks through its own screens: "notes" -> "photos" -> "draft".
 // null means the interview is still running (or nothing has started).
 let draftStep=null;
+// "fix" comes before "notes", only when the user says something in the AI's summary is wrong.
+let confirmPending=false; // true while the "does everything look correct?" question is on screen
+let fixRequested=false;
+let fixesMade=false;
 let draftFromSaved=false; // true when the draft was reopened from Uncompleted, so there is no interview behind it
 let carriedNotes=""; // keeps the job notes if the user goes Back into the interview and finishes it again
 let stepMarks={}; // how many chat bubbles were showing when each of those screens opened (for Back)
@@ -1822,7 +1833,37 @@ function finalizeInvoiceData(d){
   pendingPhotoChipMsg=null;
   draftFromSaved=false;
   stepMarks={};
-  showNotesStep();
+  fixesMade=false;
+  const fix=fixRequested;
+  confirmPending=fixRequested=false;
+  if(fix) showFixStep(); else showNotesStep();
+}
+const inFixStep=()=>draftStep==="fix"&&!historyView;
+function showFixStep(isBack){
+  openStep("fix",isBack);
+  addAIMsg(t("¿Qué quieres corregir? Tócalo abajo.","What do you want to fix? Tap it below."));
+  showCorrectionMenu(invoiceType);
+}
+// After a correction is saved: back to the list while fixing the summary, otherwise to the invoice.
+function afterCorrection(){
+  if(!inFixStep()){showInvoicePreview(invoiceData,historyView?historyView.invNum:undefined);return;}
+  fixesMade=true;
+  addAIMsg(t(
+    "✓ Corregido. ¿Algo más? Si no, toca \"Todo correcto\" abajo.",
+    "✓ Fixed. Anything else? If not, tap \"Everything's correct\" below."
+  ));
+  showCorrectionMenu(currentCorrectionType);
+}
+// What the invoice says now, shown under each choice while fixing the summary.
+function currentValueOf(key,type){
+  const d=invoiceData;
+  const lines=items=>(items||[]).map(i=>[i.vendor,i.desc].filter(Boolean).join(" — ")+" "+fmt(i.amount)).join(", ");
+  if(key==="ordered_by") return [d.bill_to_name,d.ordered_by].filter(Boolean).join(" · ");
+  if(key==="number") return "#"+shownInvoiceNumber(type);
+  if(key==="invoice_date") return formatDisplayDate(invoiceDateOf(d));
+  if(key==="date") return d.date?dateWithWeekday(d.date):"";
+  if(key==="work_items"||key==="materials_items") return lines(d[key]);
+  return d[key]||"";
 }
 
 // "Friday, 12/25/2026": the weekday makes a wrong date easy to notice.
@@ -1871,6 +1912,7 @@ function setDraftStep(step){
   const hasLabor=!!invoiceData&&(invoiceData.has_labor||invoiceType==="labor"||invoiceType==="both");
   setPhotoSections(step==="photos"&&hasLabor,(step==="photos"||step==="draft")&&hasMat);
   if(step){showBackBtn(true);showMidSaveBtn(step!=="draft");}
+  if(step==="fix") document.getElementById("nextBtn").style.display="none"; // it has its own buttons
 }
 // Going Back removes the chat bubbles that were added since that screen first opened.
 function openStep(step,isBack){
@@ -2218,6 +2260,7 @@ function showMaterialCorrectionChips(){
 
 function showConfirmChips(){
   const area=document.getElementById("chipArea");area.innerHTML="";
+  confirmPending=true;fixRequested=false;
   const chipFix=document.createElement("div");chipFix.className="chip danger";chipFix.textContent=t("🔧 Corregir algo ahora","🔧 Make a correction now");
   chipFix.onclick=()=>{document.getElementById("userInput").value=t("Corregir algo","Fix something");sendMsg();};
   const chipDefer=document.createElement("div");chipDefer.className="chip warn";chipDefer.textContent=t("✏️ Continuar y corregir después","✏️ Continue, I'll fix it after");
@@ -2353,6 +2396,9 @@ function goBack(){
   if(draftStep==="notes"){
     keepTypedNotes();
     if(draftFromSaved){showIncomplete();return;}
+    if(stepMarks.fix!==undefined){showFixStep(true);return;}
+  }
+  if(draftStep==="notes"||draftStep==="fix"){
     invoiceData=null;
     setDraftStep(null);
   }
@@ -2368,7 +2414,7 @@ function goBack(){
     }
   }
   if(messages.length < 2) return;
-  chatTurn++;typedAnswerFor=null;
+  chatTurn++;typedAnswerFor=null;confirmPending=fixRequested=false;
   const prev=STAGE_PREV[convStage]||"invoice_type";
   // Remove the last exchange. After a failed send there is only the user's half to remove.
   // A finished-invoice reply (JSON) is never a step the user saw, so skip past it too.
@@ -2437,6 +2483,14 @@ function handleNextStep(){
   document.getElementById("userInput").focus();
   sendMsg();
 }
+// The answer to "does everything look correct?", tapped or typed. Anything unclear counts as a
+// correction, because that screen shows every detail and can be left with one tap.
+function saysAllCorrect(text){
+  const x=norm(text);
+  if(/^(go ahead i ll fix it after|continua lo corregire despues)/.test(x)) return true;
+  if(/\b(no|not|isn t|but|except|change|fix|wrong|incorrect|pero|excepto|cambi\w*|corregir|corrige|mal|incorrect[oa]|falta|equivocad[oa]|error)\b/.test(x)) return false;
+  return /^(y|yes|yep|yeah|yup|ok|okay|good|great|perfect|fine|all|looks?|correct|right|everything|it s|that s|go|continue|done|si|bien|esta|todo|correct[oa]|listo|perfecto|continua|adelante|claro|dale|asi)\b/.test(x);
+}
 function sendMsg(){
   const inp=document.getElementById("userInput");const text=inp.value.trim();if(!text)return;
   showInputRow();
@@ -2464,6 +2518,10 @@ function sendMsg(){
     return;
   }
   addUserMsg(text);inp.value="";
+  if(confirmPending){
+    confirmPending=false;
+    fixRequested=!saysAllCorrect(text);
+  }
   if(typedAnswerFor==="client"&&handleTypedClient(text)) return;
   if(typedAnswerFor==="address"&&handleTypedJobAddress(text)) return;
   // A partner's name typed instead of tapped
@@ -2805,17 +2863,23 @@ function showCorrectionMenu(type){
   if(type!=="materials") fields.push({label:t("Fecha en que se Completó el Trabajo","Job Completion Date"),key:"date"});
   if(type==="labor"||type==="both") fields.push({label:t("Trabajo / Tareas","Work / Tasks"),key:"work_items"});
   if(type==="materials"||type==="both") fields.push({label:t("Materiales / Recibos","Materials / Receipts"),key:"materials_items"});
-  fields.push({label:t("Notas","Notes"),key:"notes"});
+  const fixing=inFixStep();
+  if(!fixing) fields.push({label:t("Notas","Notes"),key:"notes"}); // while fixing, notes are the next step
+  const now=key=>{const v=fixing?currentValueOf(key,type):"";return v?`<span class="correct-now">${escapeHtml(v)}</span>`:"";};
 
-  if(!historyView) showBackBtn(false); // this screen has its own Cancel
+  // The invoice's version of this screen has its own Cancel. While fixing the summary, Back is there
+  // until something is corrected: going back to the AI after that would lose the correction.
+  if(!historyView) showBackBtn(fixing&&!fixesMade);
+  if(fixing) showMidSaveBtn(true);
   const area=document.getElementById("invoiceArea");
   const html=`<div class="invoice-preview">
     <h3 style="font-size:15px;font-weight:600;margin-bottom:8px;">${t("¿Qué necesita corrección?","What needs to be corrected?")}</h3>
     <div style="display:flex;flex-direction:column;gap:6px;margin-top:10px;">
-      ${fields.map(f=>`<button class="correct-btn" onclick="showFieldEditor('${f.key}')">✏️ ${f.label}</button>`).join("")}
-      <button class="correct-btn" onclick="showNumberEditor('${type}')">✏️ ${t("Número de Factura","Invoice Number")}</button>
+      ${fields.map(f=>`<button class="correct-btn" onclick="showFieldEditor('${f.key}')">✏️ ${f.label}${now(f.key)}</button>`).join("")}
+      <button class="correct-btn" onclick="showNumberEditor('${type}')">✏️ ${t("Número de Factura","Invoice Number")}${now("number")}</button>
     </div>
-    <button class="edit-cancel-btn" onclick="showInvoicePreview(invoiceData)">${t("Cancelar","Cancel")}</button>
+    ${fixing?`<button class="draft-btn draft-btn-save" onclick="showNotesStep()">✅ ${t("Todo correcto","Everything's correct")}</button>`
+      :`<button class="edit-cancel-btn" onclick="showInvoicePreview(invoiceData)">${t("Cancelar","Cancel")}</button>`}
   </div>`;
   area.innerHTML=html;
   if(area.scrollIntoView) area.scrollIntoView({behavior:"smooth",block:"start"});
@@ -2830,8 +2894,11 @@ function billToHtml(d){
 function shownInvoiceNumber(type){
   return historyView?historyView.invNum:(invoiceData.assignedInvNum||nextInvoiceNumber(type));
 }
+// Leaving half-way through an edit would drop it, so only Save and Do Not Save are offered.
+function hideStepButtonsWhileEditing(){if(inFixStep()){showBackBtn(false);showMidSaveBtn(false);}}
 function showNumberEditor(type){
   if(!invoiceData) return;
+  hideStepButtonsWhileEditing();
   const area=document.getElementById("invoiceArea");
   area.innerHTML=`<div class="invoice-preview">
     <div class="edit-field-section"><label class="inv-label" for="editNumberInput">${t("Número de Factura","Invoice Number")}</label>
@@ -2865,7 +2932,7 @@ function saveNumberEdit(type){
       `✓ This invoice is now #${n}. The next one will be #${next}.${hist.length?" If you already sent it, share it again so the client has the right number.":""}`
     ));
   }
-  showInvoicePreview(invoiceData,historyView?historyView.invNum:undefined);
+  afterCorrection();
 }
 
 function showFieldEditor(key){
@@ -2873,6 +2940,7 @@ function showFieldEditor(key){
   const type=currentCorrectionType;
   const area=document.getElementById("invoiceArea");
   let bodyHtml="";
+  hideStepButtonsWhileEditing();
 
   if(key==="date"||key==="invoice_date"){
     const label=key==="date"?t("Fecha en que se Completó el Trabajo","Job Completion Date"):t("Fecha de la Factura","Invoice Date");
@@ -2934,7 +3002,7 @@ function renderEditLineRow(kind,i,item){
       <button class="edit-line-del" onclick="deleteEditLineRow(this)">×</button>
     </div>`;
   }
-  return `<div class="edit-line-row" data-idx="${i}">
+  return `<div class="edit-line-row receipt" data-idx="${i}">
     <input type="text" class="ln-vendor" value="${(item.vendor||"").replace(/"/g,"&quot;")}" placeholder="${t("Tienda","Vendor")}">
     <input type="text" class="ln-desc" value="${(item.desc||"").replace(/"/g,"&quot;")}" placeholder="${t("Artículo","Item")}">
     <input type="text" class="ln-date" value="${(item.date||"").replace(/"/g,"&quot;")}" placeholder="${t("Fecha","Date")}">
@@ -2993,8 +3061,8 @@ function setInvoiceCustomer(d,typed,kind){
     d.bill_to_phone=c.phone;
     if(d.job_address) saveClientAddress(c.name,{id:"custom_"+Date.now(),display:d.job_address.split(",")[0].trim(),full:d.job_address});
     if(!c.address) addAIMsg(t(
-      `La factura ahora es para ${c.name}. No hay dirección guardada. Para agregarla, toca "Algo necesita corrección" y luego "Dirección del Cliente".`,
-      `The invoice is now for ${c.name}. No address is saved. To add one, tap "Something needs correcting", then "Client's Address".`
+      `La factura ahora es para ${c.name}. No hay dirección guardada. Para agregarla, toca ${inFixStep()?"":'"Algo necesita corrección" y luego '}"Dirección del Cliente".`,
+      `The invoice is now for ${c.name}. No address is saved. To add one, tap ${inFixStep()?"":'"Something needs correcting", then '}"Client's Address".`
     ));
     d.ordered_by="";
   }
@@ -3069,7 +3137,7 @@ function saveFieldEdit(key){
     "✓ Correction saved in History. If you already sent this invoice, share it again."
   ));
   if(historyView) historyView.numbersChanged=true; // the current draft may be a copy of this invoice
-  showInvoicePreview(d);
+  afterCorrection();
 }
 
 // Puts the draft in Uncompleted, updating its entry if it is already there. Returns the entry's

@@ -3753,6 +3753,71 @@ async function testCorrectingTheCustomer() {
   check("Your own client to BPLW: billed to BPLW again", b.bill() === "BPLW Management|PO Box 9395, Long Beach CA 90810|gerrybaisz@me.com|310-963-7322|Gerry Baisz" && b.clients().length === 2);
 }
 
+async function testFixSomethingFromTheSummary() {
+  console.log("\n=== TEST SUITE 76: 'Make a correction now' opens the corrections right away ===");
+  const Q = "Does everything look correct, or do you want to fix something?";
+  const both = batchBInvoice({ has_materials: true, materials_items: [{ vendor: "EDCO", desc: "Dump fee", date: "10/24/2026", amount: 120 }] });
+  const start = async (inv, extra) => { const h = batchBDom("bplw", extra); await wait(120); h.replies.push(Q, JSON.stringify(inv)); await h.tap("Labor + Materials"); return h; };
+  const set = (h, id, v) => { h.doc.getElementById(id).value = v; };
+
+  const h = await start(both);
+  await h.tap("Make a correction now");
+  check("It opens the corrections, not 'Done!' and notes", h.ev("draftStep") === "fix" && !!h.button("Job Address") && !h.chat().includes("Done!") && !h.shown("notesInput"));
+  check("Each choice shows what the invoice says now", h.button("Materials / Receipts").textContent.includes("EDCO — Dump fee $120.00") && h.button("Work / Tasks").textContent.includes("Paint $100.00") && h.button("Job Completion Date").textContent.includes("Friday, 6/5/2026") && h.button("Invoice Number").textContent.includes("#10001"));
+  check("No Next Step, text box or Cancel; Back is there", !h.shown("nextBtn") && !h.shown("userInput") && !h.button("Cancel") && h.shown("backBtn"));
+  h.button("Materials / Receipts").click();
+  check("While editing, only Save and Do Not Save are offered", !h.shown("backBtn") && !h.shown("midSaveBtn") && !h.shown("nextBtn"));
+  h.button("Do Not Save").click();
+  check("Do Not Save goes back to the list", !!h.button("Job Address") && h.shown("backBtn") && h.shown("midSaveBtn"));
+  h.button("Materials / Receipts").click();
+  h.doc.querySelector("#editLineItems .ln-amt").value = "85"; h.button("Save Changes").click();
+  check("Saving returns to the list with the new amount", h.ev("draftStep") === "fix" && h.button("Materials / Receipts").textContent.includes("$85.00") && h.chat().includes("Fixed. Anything else?"));
+  check("After a correction there is no Back that would lose it", !h.shown("backBtn"));
+  h.button("Invoice Number").click(); set(h, "editNumberInput", "10023"); h.button("Save Changes").click();
+  check("The number can be fixed here too", h.ev("draftStep") === "fix" && h.button("Invoice Number").textContent.includes("#10023"));
+  h.ev(`setInvoiceLang("es")`);
+  check("Changing the invoice language stays on this screen", h.ev("draftStep") === "fix" && !!h.button("Job Address"));
+  h.ev(`setInvoiceLang("en")`);
+  h.button("Everything's correct").click();
+  check("Then the notes, as before", h.ev("draftStep") === "notes" && h.shown("notesInput") && h.shown("nextBtn"));
+  await h.press("backBtn");
+  check("Back from notes returns to the corrections, still fixed", h.ev("draftStep") === "fix" && h.button("Materials / Receipts").textContent.includes("$85.00"));
+  h.button("Everything's correct").click(); await h.press("nextBtn"); await h.press("nextBtn");
+  check("The invoice has the corrections, and the AI wasn't asked again", h.preview().includes("$85.00") && h.preview().includes("#10023") && h.requests.length === 2);
+  h.button("Something needs correcting").click(); h.button("Notes").click(); h.button("Do Not Save").click();
+  check("Corrections on the finished invoice work as before", !!h.button("Cancel") && !h.button("Everything's correct") && !h.preview().includes("correct-now"));
+
+  const past = { type: "labor", invNum: 10001, invoiceData: batchBInvoice({ assignedInvNum: 10001, invoice_date: "12/1/2026" }), receipts: [], jobPhotos: [], created_at: "2026-12-01T00:00:00Z" };
+  const v = await start(both, { alfonso_history: JSON.stringify([past]), laborNum: "10002" });
+  await v.tap("Make a correction now");
+  v.ev(`showHistory(); viewHistoryInvoice(0)`); v.button("Something needs correcting").click(); v.button("Invoice Number").click();
+  set(v, "editNumberInput", "10023"); v.button("Save Changes").click(); v.ev(`closeHistoryView()`);
+  check("Correcting a History invoice meanwhile keeps this one, with its next number updated", v.ev("draftStep") === "fix" && v.button("Invoice Number").textContent.includes("#10024") && v.button("Materials / Receipts").textContent.includes("EDCO"));
+
+  const b = await start(both);
+  await b.tap("Make a correction now"); await b.press("backBtn");
+  check("Back with nothing corrected returns to the question", b.ev("draftStep") === null && !!b.chip("Make a correction now") && !b.preview());
+  b.replies.push(JSON.stringify(both));
+  await b.tap("Everything's correct");
+  check("Everything's correct still goes straight to notes", b.ev("draftStep") === "notes" && b.chat().includes("Done!"));
+  await b.press("backBtn");
+  check("and Back from there returns to the question", !!b.chip("Everything's correct"));
+
+  const d = await start(both);
+  await d.tap("I'll fix it after");
+  check("'I'll fix it after' goes straight to notes", d.ev("draftStep") === "notes");
+  const y = await start(Object.assign({}, both, { date: "6/5" }));
+  await y.tap("Make a correction now"); await y.tap("Yes, it was");
+  check("A missing-year question first still ends at the corrections", y.ev("draftStep") === "fix");
+  const s = await start(both);
+  await s.tap("Make a correction now"); await s.press("midSaveBtn");
+  check("Save and Finish Later works from here", JSON.parse(s.win.localStorage.getItem("alfonso_incomplete")).length === 1);
+
+  const says = (x) => h.ev(`saysAllCorrect(${JSON.stringify(x)})`);
+  check("Typed yes answers", ["yes", "Looks good", "Everything is correct", "ok", "sí", "Todo correcto", "está bien", "Go ahead, I'll fix it after on the invoice screen", "Continúa, lo corregiré después en la pantalla de la factura"].every(says));
+  check("Typed corrections", !["Fix something", "Corregir algo", "yes but the price is wrong", "the paint was $200", "no", "está mal", "todo menos la fecha, cambiar"].some(says));
+}
+
 async function testBatchBBackToAddress() {
   console.log("\n=== TEST SUITE 63: Batch B1 — Back shows the address chips again ===");
   const h = batchBDom("bplw");
@@ -4225,6 +4290,7 @@ async function testJuly2BatchColorAndLayoutFixes() {
     await testFinishedInvoicesOnlyInHistory();
     await testPromptTabNames();
     await testCorrectingTheCustomer();
+    await testFixSomethingFromTheSummary();
   } catch (e) {
     console.log("FATAL TEST ERROR:", e.message);
     console.log(e.stack);
