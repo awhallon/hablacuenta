@@ -15,7 +15,7 @@ _Last updated: 2026-12-23 (Batch B on main, proposal written)_
   plain buttons, Español and English. The three bottom
   buttons are now translated. Changing the conversation language during an
   invoice asks first, because it starts the chat over.
-- **My Info language bug (found by Andy on his phone): FIXED, not pushed yet.** The
+- **My Info language bug (found by Andy on his phone): FIXED, held for Batch C.** The
   page stayed in English until Save was tapped. Now it switches as soon as a
   language is picked; leaving without saving puts it back.
 - **After that:** stop. The Backlog stays unbuilt until Andy picks from it.
@@ -115,6 +115,21 @@ fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home sc
 8. Draft buttons: "Something needs correcting" red, "View Invoice PDF" yellow,
    "Save Invoice" green. Delete "Start New Invoice".
 9. Keep the three confirm buttons on one line at equal widths.
+
+### BATCH C: collecting (started 2026-12-26). Hold until Andy says to build/push
+1. **My Info switches language as soon as one is picked.** BUILT, not pushed.
+2. **Last first-time setup screen ("Tap My Info above to get started").** NOT BUILT.
+   Andy, from his phone: the text box asks for typing when the real goal is
+   entering business information, and the pulsing My Info button doesn't get noticed.
+   - Stop the pulsing on the My Info button at the top.
+   - Put a large My Info button where the text box is.
+   - The text box must never show on this screen. Cause: tapping Next Step here
+     runs sendMsg(), which brings the text box back.
+   - Suggested by Claude, Andy to confirm: hide Next Step during first-time
+     setup, since tapping it is what causes this.
+   - Change the wording from "above" to match the new button, in both languages.
+   - Keep a way back in: backing out of My Info without saving must return to
+     this screen with the button still there.
 
 ### PROPOSE ONLY (do not build) — PROPOSAL WRITTEN 2026-12-23, waiting on Andy
 - Stop strangers using the server and spending Andy's Anthropic credits.
