@@ -131,14 +131,17 @@ fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home sc
    - Keep a way back in: backing out of My Info without saving must return to
      this screen with the button still there.
 
-3. **Address suggestions in My Info.** NOT BUILT, waiting on Andy's decision.
-   Andy noticed (2026-12-26) that first-time setup doesn't offer a standardized
-   address and thought it was already in. It is not in the code or in the visible
-   history; it is the Backlog item "Google Places addresses (US only)".
-   Google needs an account with billing, and its key would sit in the public
-   index.html, so it must be locked to hablacuenta.com with a daily limit.
-   Free smaller step: let the phone offer the user's own saved address
-   (browser autofill). That helps My Info only, not job or client addresses.
+3. **Google address suggestions (US only).** NOT BUILT. Moved here from the Backlog
+   by Andy 2026-12-26. Use everywhere an address is typed: My Info, clients, job
+   addresses. Unit number stays a separate question. Typing by hand must
+   still work if Google is unavailable or the limit is reached.
+   - Needs first, from Andy: a Google Cloud project with billing and an API key.
+   - The key will be public in index.html: lock it to hablacuenta.com and to the
+     Places service, with a limit of about 300 lookups a day per service (still to
+     confirm that Google offers a daily limit here).
+   - Prices checked 2026-12-26: 10,000 typing lookups and 10,000 address details
+     free per month, each. Wait for a few letters and a pause before
+     asking Google, and use session tokens, so one address uses few lookups.
 
 ### PROPOSE ONLY (do not build) — PROPOSAL WRITTEN 2026-12-23, waiting on Andy
 - Stop strangers using the server and spending Andy's Anthropic credits.
@@ -187,8 +190,7 @@ server.js, which is currently off limits.
 ### BACKLOG (don't build)
 Invoice tracking, estimates, recurring-client shortcut, saved line items per
 client, expense tracking, payment reminders, voice-only mode, read-back invoice,
-mileage tracking, multiple business profiles, year-end summary, Google Places
-addresses (US only), Help & Feedback panel, job address editing, in-app mic
+mileage tracking, multiple business profiles, year-end summary, Help & Feedback panel, job address editing, in-app mic
 button (paused), sharing the invoice preview as a text.
 
 ### Rules
