@@ -2741,6 +2741,15 @@ function languageMismatchNotice(){
   </div>`;
 }
 
+// Offered once the invoice on screen is safely stored, so there is always a way forward.
+function newInvoiceBtnHtml(){return `<button class="new-invoice-btn" id="nextInvoiceBtn" style="margin-top:8px;" onclick="leaveForNewInvoice()">+ ${t("Nueva Factura","New Invoice")}</button>`;}
+function leaveForNewInvoice(){
+  // Store it once more: a photo may have been added since it was saved
+  if(!updateIfFinished()&&storeDraft()<0) return;
+  resetChat();
+  const panel=document.getElementById("mainPanel");
+  if(panel.scrollIntoView) panel.scrollIntoView({block:"start"});
+}
 function showInvoicePreview(d,viewNum){
   if(!viewNum&&historyView) viewNum=historyView.invNum;
   const finished=!viewNum&&finishedEntry(d);
@@ -2760,7 +2769,7 @@ function showInvoicePreview(d,viewNum){
   const buttonsHtml=type=>`<button class="draft-btn draft-btn-correct" onclick="showCorrectionMenu('${type}')">✏️ ${t("Algo necesita corrección","Something needs correcting")}</button>
       <button class="draft-btn draft-btn-pdf" onclick="generatePDF('${type}',${viewNum||"null"})">📄 ${t("Ver PDF de la Factura","View Invoice PDF")}</button>
       <button class="text-btn" onclick="shareInvoicePDF('${type}',${viewNum||"null"})">📤 ${t("Compartir Factura","Share Invoice")}</button>
-      ${viewNum?"":finished?`<button class="draft-btn draft-btn-save" id="finishedBtn" onclick="showHistory()">✓ ${t("Terminada — Ver en Historial","Finished — See in History")}</button>`
+      ${viewNum?"":finished?`<button class="draft-btn draft-btn-save" id="finishedBtn" onclick="showHistory()">✓ ${t("Terminada — Ver en Historial","Finished — See in History")}</button>${newInvoiceBtnHtml()}`
         :`<button class="draft-btn draft-btn-save" onclick="saveForLater()">💾 ${t("Guardar Factura","Save Invoice")}</button>`}`;
   if(!viewNum) setDraftStep("draft");
   let html="";
@@ -3169,7 +3178,10 @@ function saveForLater(){
   if(updateIfFinished()){showAsFinished();return;}
   if(storeDraft()<0) return;
   const btn=document.querySelector("#invoiceArea .draft-btn-save");
-  if(btn) btn.textContent=t("✓ Factura Guardada","✓ Invoice Saved");
+  if(btn){
+    btn.textContent=t("✓ Factura Guardada","✓ Invoice Saved");
+    if(!document.getElementById("nextInvoiceBtn")) btn.insertAdjacentHTML("afterend",newInvoiceBtnHtml());
+  }
   addAIMsg(t(
     "💾 ¡Guardado! Toca \"Pendientes\" arriba para continuar — puedes seguir editando cualquier parte de esta factura, no solo los recibos.",
     "💾 Saved! Tap \"Uncompleted\" at the top to continue — you can still edit any part of this invoice, not just add receipts."

@@ -3818,6 +3818,28 @@ async function testFixSomethingFromTheSummary() {
   check("Typed corrections", !["Fix something", "Corregir algo", "yes but the price is wrong", "the paint was $200", "no", "está mal", "todo menos la fecha, cambiar"].some(says));
 }
 
+async function testNewInvoiceAfterFinishing() {
+  console.log("\n=== TEST SUITE 77: A finished or saved invoice offers + New Invoice ===");
+  const h = batchBDom("bplw");
+  await wait(120);
+  const get = (k) => JSON.parse(h.win.localStorage.getItem(k) || "[]");
+  const make = () => h.ev(`resetChat(); invoiceType = "both"; invoiceData = ${JSON.stringify(batchBInvoice({ has_materials: true, materials_items: [{ vendor: "EDCO", desc: "Dump fee", date: "6/5/2026", amount: 120 }] }))}; setInvoiceDates(invoiceData); showInvoicePreview(invoiceData);`);
+  make();
+  check("Not offered before the invoice is stored", !h.button("New Invoice"));
+  await h.ev(`generatePDF("both", null)`);
+  check("Finished: offered next to See in History", !!h.button("New Invoice") && !!h.button("Finished"));
+  h.ev(`receipts.push("data:late")`);
+  h.button("New Invoice").click();
+  check("It starts a new invoice", !h.preview() && !!h.chip("Labor Only") && h.ev("invoiceData") === null && h.ev("draftStep") === null);
+  check("The finished one is in History, with a photo added late", get("alfonso_history").length === 1 && h.ev("invoiceHistory[0].receipts.length") === 1 && get("alfonso_incomplete").length === 0);
+  make(); h.button("Save Invoice").click(); h.ev(`saveForLater()`);
+  check("Saved: offered once", h.doc.querySelectorAll("#nextInvoiceBtn").length === 1);
+  h.button("New Invoice").click();
+  check("The saved one is in Uncompleted once", get("alfonso_incomplete").length === 1 && !!h.chip("Labor Only"));
+  h.ev(`showHistory(); viewHistoryInvoice(0)`);
+  check("Not added when viewing an invoice from History", !h.button("New Invoice"));
+}
+
 async function testBatchBBackToAddress() {
   console.log("\n=== TEST SUITE 63: Batch B1 — Back shows the address chips again ===");
   const h = batchBDom("bplw");
@@ -4291,6 +4313,7 @@ async function testJuly2BatchColorAndLayoutFixes() {
     await testPromptTabNames();
     await testCorrectingTheCustomer();
     await testFixSomethingFromTheSummary();
+    await testNewInvoiceAfterFinishing();
   } catch (e) {
     console.log("FATAL TEST ERROR:", e.message);
     console.log(e.stack);
