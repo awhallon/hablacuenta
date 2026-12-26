@@ -192,6 +192,14 @@ C1, C4, C5, C6, C7, C8, C9 all reproduced. C2 and C3 reproduced earlier.
   gave clean Spanish, even with the reply cut into single bytes. "ÂĄHola" is exactly
   what "¡Hola" looks like when a program reads it as Latin-2, so the tester's
   own tool is the likely cause. The live AI server couldn't be reached from here.
+**Andy's decision for C1 (2026-12-26):** for new customers ask for the name, then ask
+if they want to give the address. If they say no, just point out how to add it later.
+So email and phone are no longer asked in the interview.
+- Found while checking: "add it later" is not possible today. My Clients can only add
+  and delete, and the invoice's corrections don't include the bill-to address. The app
+  already tells people they can edit this info. C1 therefore needs an Edit button in
+  My Clients (name, address, email, phone), and a bill-to address correction on the invoice.
+
 **Status: plan sent, waiting for Andy to say "proceed".**
 
 ### PROPOSE ONLY (do not build) — PROPOSAL WRITTEN 2026-12-23, waiting on Andy
