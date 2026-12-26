@@ -143,6 +143,21 @@ fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home sc
      free per month, each. Wait for a few letters and a pause before
      asking Google, and use session tokens, so one address uses few lookups.
 
+4. **Invoice numbers restart on a new phone.** NOT BUILT. Reported by Andy
+   2026-12-26: after switching phones an invoice came out as #10001; the last
+   real one was #10022, so the next should be #10023.
+   Cause: both counters (labor/combined from 10001, materials-only from 20001)
+   exist only on the phone, and no screen can change them.
+   - Add "next invoice number" for both series to My Info.
+   - Let the number be corrected on an invoice already made, without leaving a
+     second copy in History under the old number. Refuse a number already used.
+   - Fix with it: the duplicate number after a canceled share, and corrections
+     that vanish from History (see "Found during Batch B").
+   - Two phones billing as the same business each count on their own, so they
+     can still give out the same number.
+   - Clients, job addresses, History and drafts also stay on the old phone.
+     Moving them (backup/restore) is a separate idea, not decided.
+
 ### PROPOSE ONLY (do not build) — PROPOSAL WRITTEN 2026-12-23, waiting on Andy
 - Stop strangers using the server and spending Andy's Anthropic credits.
 
