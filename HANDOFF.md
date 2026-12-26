@@ -15,7 +15,7 @@ _Last updated: 2026-12-23 (Batch B on main, proposal written)_
   plain buttons, Español and English. The three bottom
   buttons are now translated. Changing the conversation language during an
   invoice asks first, because it starts the chat over.
-- **My Info language bug (found by Andy on his phone): FIXED, held for Batch C.** The
+- **My Info language bug (found by Andy on his phone): FIXED, pushed to main.** The
   page stayed in English until Save was tapped. Now it switches as soon as a
   language is picked; leaving without saving puts it back.
 - **After that:** stop. The Backlog stays unbuilt until Andy picks from it.
@@ -116,16 +116,16 @@ fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home sc
    "Save Invoice" green. Delete "Start New Invoice".
 9. Keep the three confirm buttons on one line at equal widths.
 
-### BATCH C: collecting (started 2026-12-26). Hold until Andy says to build/push
-1. **My Info switches language as soon as one is picked.** BUILT, not pushed.
-2. **Last first-time setup screen ("Tap My Info above to get started").** BUILT, not pushed.
+### BATCH C: live since 2026-12-26, except item 3 (Google addresses), which waits for a key
+1. **My Info switches language as soon as one is picked.** DONE, pushed to main.
+2. **Last first-time setup screen ("Tap My Info above to get started").** DONE, pushed to main.
    Andy, from his phone: the text box asks for typing when the real goal is
    entering business information, and the pulsing My Info button doesn't get noticed.
    - Stop the pulsing on the My Info button at the top.
    - Put a large My Info button where the text box is.
    - The text box must never show on this screen. Cause: tapping Next Step here
      runs sendMsg(), which brings the text box back.
-   - Suggested by Claude, Andy to confirm: hide Next Step during first-time
+   - Done with it: hide Next Step during first-time
      setup, since tapping it is what causes this.
    - Change the wording from "above" to match the new button, in both languages.
    - Keep a way back in: backing out of My Info without saving must return to
@@ -143,7 +143,7 @@ fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home sc
      free per month, each. Wait for a few letters and a pause before
      asking Google, and use session tokens, so one address uses few lookups.
 
-4. **Invoice numbers restart on a new phone.** BUILT 2026-12-26, not pushed.
+4. **Invoice numbers restart on a new phone.** DONE 2026-12-26, pushed to main.
    Andy switched phones and got #10001; the last real one was #10022.
    - History > open an invoice > "Change Invoice Number". Also "Something needs
      correcting" > "Invoice Number" on a draft. Every copy of the invoice changes,
@@ -164,8 +164,8 @@ C1. Typed customer names are forgotten. currentOrderedBy is set only when a butt
     is tapped, so a typed name saves no client and no job address, though the app
     says "I'll remember it". Save both, however the name is entered, and offer
     them as buttons next time. Never create duplicates.
-C2. Duplicate invoice numbers after a canceled share: BUILT (item 4), not pushed.
-C3. Corrections after the PDF lost when the app closes: BUILT (item 4), not pushed.
+C2. Duplicate invoice numbers after a canceled share: DONE (item 4).
+C3. Corrections after the PDF lost when the app closes: DONE (item 4).
 C4. Address entry: if someone types a full address, use all of it and ask only for
     what's missing. Understand "no unit" / "sin unidad".
 C5. Give the AI today's date from the phone, so "yesterday", "ayer" and "last
@@ -200,7 +200,7 @@ So email and phone are no longer asked in the interview.
   already tells people they can edit this info. C1 therefore needs an Edit button in
   My Clients (name, address, email, phone), and a bill-to address correction on the invoice.
 
-**Status: Andy said proceed 2026-12-26. C1-C9 BUILT and tested, NOT pushed.** What was built:
+**Status: Andy said proceed 2026-12-26. C1-C9 BUILT, tested, and pushed to main with his approval.** What was built:
 - C1: a typed name works like a tapped button. New name -> "Do you want to add their
   address now?" Yes/No -> done; no email or phone. A partial match asks "Is this Maria
   Lopez?". Whatever the app misses is saved when the interview finishes. Edit button in
