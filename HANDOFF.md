@@ -137,8 +137,12 @@ fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home sc
    still work if Google is unavailable or the limit is reached.
    - Needs first, from Andy: a Google Cloud project with billing and an API key.
    - The key will be public in index.html: lock it to hablacuenta.com and to the
-     Places service, with a limit of about 300 lookups a day per service (still to
-     confirm that Google offers a daily limit here).
+     Places service, with a limit of about 300 lookups a day per service (confirmed
+     in Google's docs 2026-12-26: Google Maps Platform > Quotas, per method, per day).
+   - Andy started the setup 2026-12-26. Order: (1) project, (2) billing, (3) turn on
+     Places API (New), (4) key locked to https://hablacuenta.com and Places API (New) only,
+     (5) daily limits. Then build. Waiting on (1).
+   - Google requires the words "Google Maps" (or the logo) inside the suggestion list.
    - Prices checked 2026-12-26: 10,000 typing lookups and 10,000 address details
      free per month, each. Wait for a few letters and a pause before
      asking Google, and use session tokens, so one address uses few lookups.
