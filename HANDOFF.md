@@ -232,6 +232,11 @@ So email and phone are no longer asked in the interview.
   each showing its current value, then continues to notes. A typed answer that isn't a clear
   yes opens them too. Back disappears after a correction, so the correction can't be lost.
   Also fixed: the date and amount boxes ran off the screen when correcting receipts on a phone.
+- OPEN (Andy, 2026-12-27): "I saved them, but they're not in the history." In the code,
+  Save Invoice only puts an invoice in Uncompleted; View PDF or Share is what moves it to
+  History and fixes its number. Waiting on Andy to confirm they are in Uncompleted.
+  Proposed: Save Invoice puts it in History with its number; Save and Finish Later stays
+  for unfinished ones. Not built.
 - Voice typing put the last answer back in the box (Andy's photo, 2026-12-27): BUILT and
   tested, NOT pushed. Likely the phone's voice typing delivering its tidied-up text after
   the answer was sent. The app now clears a copy of the answer just sent (3+ words, same
