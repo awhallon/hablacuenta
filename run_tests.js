@@ -3961,6 +3961,38 @@ async function testMovingToANewPhone() {
   check("No space: says so and changes nothing", f.alerts.length === 1 && f.alerts[0].includes("Nothing was changed") && ls(f, "alfonso_history").length === 1 && f.ev("invoiceHistory.length") === 1 && f.win.localStorage.getItem("addresses_maria_lopez") === null);
 }
 
+async function testVoiceTypingEcho() {
+  console.log("\n=== TEST SUITE 80: Voice typing repeats the last answer ===");
+  const h = batchBDom("bplw");
+  await wait(120);
+  const box = h.doc.getElementById("userInput");
+  const put = (v) => { box.value = v; box.dispatchEvent(new h.win.Event("input")); return box.value; };
+  const send = async (v) => { put(""); h.replies.push("Any other tasks? If yes, what and how much?"); box.value = v; h.ev("sendMsg()"); await wait(60); };
+  h.ev(`invoiceType = "labor"; awaitingInvoiceTypeChoice = false; currentOrderedBy = "Andrew Whallon";`);
+  const said = "Supervise bathroom tile installation and exterior window painting one hundred and twenty dollars";
+  const late = "Supervise bathroom tile installation and exterior window painting $120.";
+  await send(said);
+  check("The late copy from Andy's photo is cleared", put(late) === "");
+  check("...and nothing extra was sent", h.requests.length === 1);
+  h.ev(`echoOf.until = Date.now() - 1`);
+  check("Saying the same job again on purpose works", put(late) === late);
+  await send(said);
+  put("Supervise bathroom tile");
+  check("Arriving in pieces, it is cleared when complete", box.value === "Supervise bathroom tile" && put(late) === "");
+  await send(said);
+  check("A different price stays", put(late.replace("120", "125")) !== "");
+  await send(said);
+  check("A new job stays", put("Paint the garage door $120") !== "");
+  await send(said);
+  for (let i = 1; i <= late.length; i++) put(late.slice(0, i));
+  check("Typing it by hand is never cleared", box.value === late);
+  await send("one hundred dollars"); h.ev("echoOf = null"); await send("$50");
+  check("Short answers can repeat", put("$50") === "$50");
+  const same = (a, b) => h.ev(`sameAnswer(${JSON.stringify(a)}, ${JSON.stringify(b)})`);
+  check("Spanish numbers match too", same("Pintar la cocina ciento veinte dólares", "Pintar la cocina $120.") && same("Poner piso nuevo mil doscientos cincuenta dólares", "Poner piso nuevo $1,250.00") && !same("Pintar la cocina ciento veinte dólares", "Pintar la cocina $130"));
+  check("Larger English numbers match", same("New roof two thousand five hundred dollars", "New roof $2,500") && !same("New roof $12.50", "New roof $12"));
+}
+
 async function testBatchBBackToAddress() {
   console.log("\n=== TEST SUITE 63: Batch B1 — Back shows the address chips again ===");
   const h = batchBDom("bplw");
@@ -4436,6 +4468,7 @@ async function testJuly2BatchColorAndLayoutFixes() {
     await testNewInvoiceAfterFinishing();
     await testLeavingMyInfo();
     await testMovingToANewPhone();
+    await testVoiceTypingEcho();
   } catch (e) {
     console.log("FATAL TEST ERROR:", e.message);
     console.log(e.stack);

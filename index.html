@@ -2528,26 +2528,27 @@ function sendMsg(){
   awaitingInvoiceTypeChoice=false;
   awaitingPostSaveChoice=false;
   lastUserText=text;
+  watchForEcho(text);
   // Unified guided address flow takes priority — it can be active alongside newClientState
   // (e.g. mid-way through collecting a new client's address)
   if(guidedAddrState){
-    addUserMsg(text);inp.value="";
+    addUserMsg(text);inp.value="";boxBefore="";
     handleGuidedAddressInput(text);
     return;
   }
   // Handle legacy BPLW address edit flow
   if(newAddrState){
-    addUserMsg(text);inp.value="";
+    addUserMsg(text);inp.value="";boxBefore="";
     handleNewAddressInput(text);
     return;
   }
   // Handle new client flow
   if(newClientState){
-    addUserMsg(text);inp.value="";
+    addUserMsg(text);inp.value="";boxBefore="";
     handleNewClientInput(text);
     return;
   }
-  addUserMsg(text);inp.value="";
+  addUserMsg(text);inp.value="";boxBefore="";
   if(confirmPending){
     confirmPending=false;
     fixRequested=!saysAllCorrect(text);
@@ -2562,6 +2563,58 @@ function sendMsg(){
   callClaude(text,false);
 }
 document.getElementById("userInput").addEventListener("keydown",e=>{if(e.key==="Enter")sendMsg();});
+
+// Voice typing can deliver its tidied-up text a few seconds after the answer was sent, which puts the
+// same answer in the box again under the next question ("one hundred and twenty dollars", then "$120.").
+const NUMBER_WORDS={};
+"zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ").forEach((w,i)=>NUMBER_WORDS[w]=i);
+"cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve veinte veintiuno veintidos veintitres veinticuatro veinticinco veintiseis veintisiete veintiocho veintinueve".split(" ").forEach((w,i)=>NUMBER_WORDS[w]=i);
+"twenty thirty forty fifty sixty seventy eighty ninety".split(" ").forEach((w,i)=>NUMBER_WORDS[w]=20+i*10);
+"treinta cuarenta cincuenta sesenta setenta ochenta noventa".split(" ").forEach((w,i)=>NUMBER_WORDS[w]=30+i*10);
+"cien doscientos trescientos cuatrocientos quinientos seiscientos setecientos ochocientos novecientos".split(" ").forEach((w,i)=>NUMBER_WORDS[w]=100+i*100);
+NUMBER_WORDS.ciento=100;
+// Splits an answer into its words and its numbers, however the numbers were written.
+function spokenParts(text){
+  const words=[],numbers=[];
+  let total=0,part=null;
+  const flush=()=>{if(part!==null||total){numbers.push(String(total+(part||0)));total=0;part=null;}};
+  norm(String(text).replace(/(\d),(?=\d{3})/g,"$1").replace(/(\d)\.00\b/g,"$1").replace(/(\d)\.(\d)/g,"$1x$2")).split(" ").forEach(w=>{
+    if(!w||w==="and"||w==="y") return;
+    if(NUMBER_WORDS[w]!==undefined) part=(part||0)+NUMBER_WORDS[w];
+    else if(w==="hundred") part=(part||1)*100;
+    else if(w==="thousand"||w==="mil"){total+=(part||1)*1000;part=null;}
+    else{
+      flush();
+      if(/^\d/.test(w)) numbers.push(w);
+      else if(!/^(dollars?|bucks|dolar(es)?|pesos)$/.test(w)) words.push(w);
+    }
+  });
+  flush();
+  return {words,numbers};
+}
+function sameAnswer(a,b){
+  a=spokenParts(a);b=spokenParts(b);
+  if(a.numbers.join()!==b.numbers.join()) return false; // never hide a different price
+  const left=[...b.words];
+  const same=a.words.filter(w=>{const i=left.indexOf(w);if(i<0) return false;left.splice(i,1);return true;}).length;
+  return same*2>=(a.words.length+b.words.length)*0.8;
+}
+let echoOf=null; // {text, until}
+function watchForEcho(text){
+  // Short answers ("yes", "$50") can honestly be the same twice in a row
+  if(text.split(/\s+/).length>=3) echoOf={text,until:Date.now()+30000};
+}
+let boxBefore="";
+document.getElementById("userInput").addEventListener("input",e=>{
+  const now=e.target.value, jump=now.length-boxBefore.length;
+  boxBefore=now;
+  // Typing adds one letter at a time; voice typing adds whole pieces
+  if(!echoOf||jump<2) return;
+  if(Date.now()>echoOf.until){echoOf=null;return;}
+  if(!sameAnswer(now,echoOf.text)) return;
+  e.target.value="";boxBefore="";
+  echoOf.until=Math.min(echoOf.until,Date.now()+2000); // only once, so the same job can still be said again
+});
 
 function fmt(n){return"$"+parseFloat(n).toFixed(2);}
 // Loads a photo into an <img> element (letting the browser apply its own correct EXIF
