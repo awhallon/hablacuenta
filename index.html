@@ -68,6 +68,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .chip:active{transform:scale(0.97);}
 #mainPanel.setup .action-row,#mainPanel.setup .input-row{display:none !important;}
 .finished-tag{color:#15803D;font-weight:600;}
+.move-btn{width:100%;margin-top:6px;padding:12px;border-radius:12px;border:1.5px solid #1D4ED8;background:#EFF6FF;color:#1D4ED8;font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;}
 .setup-btn{width:100%;padding:18px 8px;border-radius:14px;border:1.5px solid #1D4ED8;background:#1D4ED8;color:#fff;font-family:inherit;font-size:18px;font-weight:600;cursor:pointer;}
 .chip.lang-choice{flex:1 1 0;padding:16px 8px;font-size:18px;font-weight:600;text-align:center;border:1.5px solid #111;}
 .chip.new{border-color:#1D9E75;color:#0F6E56;background:#F0FDF9;}
@@ -265,6 +266,11 @@ input[type=file]{display:none;}
           <input id="setNextMatNum" type="text" inputmode="numeric" style="width:100%;padding:10px;border-radius:8px;border:1px solid #E5E7EB;font-size:14px;">
         </div>
       </div>
+      <label id="lblMove" style="font-size:12px;color:#555;display:block;margin-bottom:4px;">Switching phones?</label>
+      <div id="moveHint" style="font-size:11px;color:#888;margin-bottom:6px;"></div>
+      <button class="move-btn" id="btnSendData" onclick="sendMyData()"></button>
+      <button class="move-btn" id="btnGetData" onclick="pickDataFile()"></button>
+      <div id="moveStatus" role="status" style="font-size:13px;color:#0F6E56;margin-top:8px;white-space:pre-line;"></div>
     </div>
     <div class="action-row">
       <button class="action-btn-danger" id="settingsBackBtn" onclick="hideSettings()">← Back, Do Not Save</button>
@@ -321,6 +327,7 @@ input[type=file]{display:none;}
   </div>
 </div>
 
+<input type="file" id="dataFileInput" accept=".txt,text/plain" style="display:none;" onchange="handleDataFile(event)">
 <script>
 window.addEventListener('error', function(e){
   console.error('JS ERROR:', e.message, 'at line', e.lineno);
@@ -933,7 +940,9 @@ function recordInvoiceHistory(type,invNum){
   if(!invoiceData.uid) invoiceData.uid=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
   const copy=()=>JSON.parse(JSON.stringify(invoiceData));
   // Avoid duplicate entries if the same invoice is shared/downloaded multiple times
-  const existing=invoiceHistory.find(h=>h.type===type&&h.invNum===invNum);
+  // (Two different invoices can share a number after moving data from another phone, so compare
+  // the invoices themselves, not only the number.)
+  const existing=historyView?historyView.entry:invoiceHistory.find(h=>h.type===type&&h.invNum===invNum&&sameInvoice(h.invoiceData,invoiceData));
   if(existing){
     if(existing.invoiceData!==invoiceData) existing.invoiceData=copy();
     existing.receipts=[...receipts];
@@ -1118,6 +1127,10 @@ function applyStaticTranslations(){
   set("lblPhone","Teléfono","Phone");
   set("lblNextNumbers","Número de la próxima factura","Next invoice number");
   set("nextNumbersHint","Cámbialo solo si cambiaste de teléfono. Las facturas que ya hiciste conservan su número.","Only change this if you switched phones. Invoices you already made keep their number.");
+  set("lblMove","¿Cambias de teléfono?","Switching phones?");
+  set("moveHint","Pasa tus facturas, fotos, clientes y direcciones al teléfono nuevo.","Move your invoices, photos, clients and addresses to the new phone.");
+  set("btnSendData","📤 Este es mi teléfono viejo: enviar mis datos","📤 This is my old phone: send my data");
+  set("btnGetData","📥 Este es mi teléfono nuevo: recibir mis datos","📥 This is my new phone: get my data");
   set("lblNextLaborNum","Con trabajo","With labor");
   set("lblNextMatNum","Solo materiales","Materials only");
   set("lblBillingSetup","Configuración de Facturación","Billing Setup");
@@ -1248,6 +1261,9 @@ function showSettings(){
   document.getElementById("setInvLang").value=invoiceLang;
   document.getElementById("setNextLaborNum").value=nextInvoiceNumber("labor");
   document.getElementById("setNextMatNum").value=nextInvoiceNumber("materials");
+  document.getElementById("btnSendData").style.display=isFirstTimeUser()?"none":"block"; // nothing to send yet
+  document.getElementById("moveStatus").textContent="";
+  dataFile=null;
   settingsAsOpened=settingsFormValues();
 }
 let settingsAsOpened="";
@@ -1608,6 +1624,10 @@ function showWelcomeMessage(){
   btn.textContent=t("Mis Datos","My Info");
   btn.onclick=showSettings;
   area.appendChild(btn);
+  const move=document.createElement("button");move.className="move-btn";move.id="setupGetDataBtn";
+  move.textContent=t("📥 Traer mis datos de mi otro teléfono","📥 Get my data from my other phone");
+  move.onclick=pickDataFile;
+  area.appendChild(move);
   hideInputRow();
 }
 
@@ -2638,6 +2658,155 @@ async function deletePhotoBlob(id){
 }
 async function getPhotoBlobs(ids){
   return Promise.all((ids||[]).map(id=>getPhotoBlob(id)));
+}
+
+// ---- Moving everything to another phone ----
+// The old phone packs all its data and photos into one file, which the user sends to the new phone.
+// The new phone adds it to what it already has. Nothing goes through a server of ours.
+let dataFile=null; // kept only when the phone wants a second tap before sharing
+function moveStatus(text){document.getElementById("moveStatus").textContent=text;}
+async function buildDataFile(){
+  const addresses={};
+  for(let i=0;i<localStorage.length;i++){
+    const k=localStorage.key(i);
+    if(k.startsWith("addresses_")) try{addresses[k]=JSON.parse(localStorage.getItem(k));}catch(e){}
+  }
+  const data={contractor:contractorInfo,clients:savedClients,addresses,history:invoiceHistory,incomplete:incompleteInvoices,laborNum,matNum};
+  const ids=[...new Set([...invoiceHistory,...incompleteInvoices].flatMap(x=>[...(x.receipts||[]),...(x.jobPhotos||[])])
+    .filter(id=>typeof id==="string"&&!id.startsWith("data:")))];
+  const parts=[`{"app":"hablacuenta","version":1,"made":${JSON.stringify(new Date().toISOString())},"data":${JSON.stringify(data)},"photos":{`];
+  let photos=0;
+  for(const id of ids){
+    const url=await getPhotoBlob(id);
+    if(url) parts.push(`${photos++?",":""}${JSON.stringify(id)}:${JSON.stringify(url)}`);
+  }
+  parts.push("}}");
+  const d=new Date(), two=n=>String(n).padStart(2,"0");
+  // .txt because phones refuse to share a .json file
+  return {photos,missing:ids.length-photos,file:new File(parts,`Hablacuenta-${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())}.txt`,{type:"text/plain"})};
+}
+async function sendMyData(){
+  try{
+    if(!dataFile){moveStatus(t("Preparando...","Getting it ready..."));dataFile=await buildDataFile();}
+    const {file,missing}=dataFile;
+    const next=t(
+      `\n\nAhora, en el teléfono nuevo:\n1. Guarda el archivo "${file.name}".\n2. Abre hablacuenta.com y toca "Mis Datos".\n3. Toca "Este es mi teléfono nuevo" y elige el archivo.\n\nNo borres nada de este teléfono hasta ver tus facturas en el nuevo.`,
+      `\n\nNow, on the new phone:\n1. Save the file "${file.name}".\n2. Open hablacuenta.com and tap "My Info".\n3. Tap "This is my new phone" and choose the file.\n\nDon't erase anything on this phone until you see your invoices on the new one.`
+    )+(missing?t(`\n\n⚠️ No se encontraron ${missing} fotos en este teléfono.`,`\n\n⚠️ ${missing} photos could not be found on this phone.`):"");
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      try{await navigator.share({files:[file],title:file.name});moveStatus(t("✓ Listo.","✓ Done.")+next);dataFile=null;return;}
+      catch(e){
+        if(e.name==="AbortError"){dataFile=null;moveStatus(t("No se envió. Toca el botón otra vez.","Not sent. Tap the button again."));return;}
+        // Packing many photos can take longer than the phone allows between the tap and sharing
+        if(e.name==="NotAllowedError"&&!dataFile.asked){dataFile.asked=true;moveStatus(t("Tus datos están listos. Toca el botón otra vez para enviarlos.","Your data is ready. Tap the button again to send it."));return;}
+      }
+    }
+    const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=file.name;
+    document.body.appendChild(a);a.click();a.remove();
+    moveStatus(t("✓ El archivo se guardó en Descargas de este teléfono. Envíalo al teléfono nuevo, por ejemplo por correo o Google Drive.","✓ The file was saved in Downloads on this phone. Send it to the new phone, for example by email or Google Drive.")+next);
+    dataFile=null;
+  }catch(e){
+    dataFile=null;
+    moveStatus(t("⚠️ No se pudo preparar el archivo: ","⚠️ Couldn't prepare the file: ")+((e&&e.message)||e));
+  }
+}
+function pickDataFile(){document.getElementById("dataFileInput").click();}
+function handleDataFile(event){
+  const file=event.target.files[0];if(!file) return;
+  const reader=new FileReader();
+  reader.onload=()=>receiveData(String(reader.result));
+  reader.onerror=()=>alert(t("No se pudo leer el archivo.","The file couldn't be read."));
+  reader.readAsText(file);
+  event.target.value="";
+}
+async function receiveData(text){
+  let backup=null;
+  // Saved text is shown on screen, so a file must not be able to bring in HTML. Notes are always escaped.
+  try{backup=JSON.parse(text,(k,v)=>typeof v==="string"&&k!=="notes"?v.replace(/[<>]/g,""):v);}catch(e){}
+  const list=x=>Array.isArray(x)?x.filter(e=>e&&typeof e==="object"):[];
+  if(!backup||backup.app!=="hablacuenta"||backup.version!==1||!backup.data){
+    alert(t("Ese no es un archivo de datos de Hablacuenta, o está incompleto. Elige el que enviaste desde tu otro teléfono. Se llama \"Hablacuenta-\" y la fecha.","That isn't a Hablacuenta data file, or it's incomplete. Choose the one you sent from your other phone. Its name is \"Hablacuenta-\" and the date."));
+    return false;
+  }
+  const d=backup.data;
+  const inHistory=list(d.history).filter(h=>h.invoiceData&&h.invNum), inIncomplete=list(d.incomplete), inClients=list(d.clients).filter(c=>c.name);
+  if(!confirm(t(
+    `Este archivo tiene ${inHistory.length} facturas terminadas, ${inIncomplete.length} pendientes y ${inClients.length} clientes. ¿Agregarlos a este teléfono? No se borra nada de lo que ya tienes aquí.`,
+    `This file has ${inHistory.length} finished invoices, ${inIncomplete.length} uncompleted ones and ${inClients.length} clients. Add them to this phone? Nothing already here is erased.`
+  ))) return false;
+  const newcomer=isFirstTimeUser();
+  const inSettings=document.getElementById("settingsPanel").style.display==="block";
+  // Keep anything typed in My Info but not saved yet
+  if(!newcomer&&inSettings&&settingsFormValues()!==settingsAsOpened&&!saveSettingsForm()) return false;
+
+  // Leave out what is already here, so receiving the same file twice changes nothing
+  const uidOf=x=>x.invoiceData&&x.invoiceData.uid;
+  const twin=(a,b)=>(!!uidOf(a)&&uidOf(a)===uidOf(b));
+  const newHistory=inHistory.filter(h=>!invoiceHistory.some(x=>twin(x,h)||(x.type===h.type&&!!x.created_at&&x.created_at===h.created_at)));
+  const newIncomplete=inIncomplete.filter(e=>!incompleteInvoices.some(x=>twin(x,e)||(!!x.saved_at&&x.saved_at===e.saved_at))&&!invoiceHistory.some(x=>twin(x,e)));
+  const clients=savedClients.map(c=>({...c}));
+  let newClients=0;
+  inClients.forEach(c=>{
+    const here=clients.find(x=>norm(x.name)===norm(c.name));
+    if(here) ["address","email","phone"].forEach(k=>{if(!here[k]&&c[k]) here[k]=c[k];});
+    else{clients.push({name:c.name,address:c.address||"",email:c.email||"",phone:c.phone||""});newClients++;}
+  });
+  const write={};
+  let newAddresses=0;
+  Object.entries(d.addresses||{}).forEach(([k,v])=>{
+    if(!k.startsWith("addresses_")) return;
+    let here=[];try{here=JSON.parse(localStorage.getItem(k)||"[]");}catch(e){}
+    list(v).forEach(a=>{if(a.full&&!here.some(x=>norm(x.full)===norm(a.full))){here.push(a);newAddresses++;}});
+    write[k]=JSON.stringify(here);
+  });
+  const contractor={...contractorInfo};
+  if(newcomer) Object.assign(contractor,d.contractor||{});
+  else ["lastName","address","phone"].forEach(k=>{if(!contractor[k]&&d.contractor&&d.contractor[k]) contractor[k]=d.contractor[k];});
+  const history=[...invoiceHistory,...newHistory], incomplete=[...incompleteInvoices,...newIncomplete];
+  const labor=Math.max(laborNum,parseInt(d.laborNum)||0), mat=Math.max(matNum,parseInt(d.matNum)||0);
+  Object.assign(write,{contractor_info:JSON.stringify(contractor),alfonso_clients:JSON.stringify(clients),alfonso_history:JSON.stringify(history),
+    alfonso_incomplete:JSON.stringify(incomplete),laborNum:String(labor),matNum:String(mat)});
+
+  // Photos first: an invoice must not arrive pointing at a photo that isn't here
+  const added=[...newHistory,...newIncomplete].flatMap(x=>[...(x.receipts||[]),...(x.jobPhotos||[])]);
+  const wanted=Object.entries(backup.photos||{}).filter(([id,url])=>added.includes(id)&&/^data:image\//.test(url));
+  const before={};
+  try{
+    if(wanted.length) await storePhotos(wanted);
+    Object.keys(write).forEach(k=>{before[k]=localStorage.getItem(k);});
+    Object.entries(write).forEach(([k,v])=>localStorage.setItem(k,v));
+  }catch(e){
+    Object.entries(before).forEach(([k,v])=>{try{if(v===null) localStorage.removeItem(k); else localStorage.setItem(k,v);}catch(_){}});
+    alert(t("No hay suficiente espacio en este teléfono para agregar tus datos. No se cambió nada.","There isn't enough space on this phone to add your data. Nothing was changed."));
+    return false;
+  }
+  contractorInfo=contractor;savedClients=clients;invoiceHistory=history;incompleteInvoices=incomplete;laborNum=labor;matNum=mat;
+  applyContractorInfoToHeader();
+
+  const idle=!messages.length&&!draftStep&&!guidedAddrState&&!newClientState&&!addedFromManager&&!awaitingPostSaveChoice;
+  if(inSettings) hideSettings();
+  if(newcomer||idle) resetChat();
+  else if(draftStep==="draft") showInvoicePreview(invoiceData);
+  else if(draftStep==="fix") showCorrectionMenu(invoiceType);
+  const shared=[...new Set(newHistory.map(h=>h.invNum))].filter(n=>history.filter(h=>h.invNum===n).length>1);
+  addAIMsg((newHistory.length||newIncomplete.length||newClients||newAddresses
+    ?t(`✓ Tus datos ya están en este teléfono. Se agregaron: ${newHistory.length} facturas terminadas, ${newIncomplete.length} pendientes, ${newClients} clientes y ${newAddresses} direcciones de trabajo.`,
+       `✓ Your data is on this phone. Added: ${newHistory.length} finished invoices, ${newIncomplete.length} uncompleted, ${newClients} clients and ${newAddresses} job addresses.`)
+    :t("✓ Todo lo de ese archivo ya estaba en este teléfono.","✓ Everything in that file was already on this phone."))
+    +t(` Tu próxima factura con trabajo será la #${nextInvoiceNumber("labor")}.`,` Your next invoice with labor will be #${nextInvoiceNumber("labor")}.`)
+    +(shared.length?t(
+      `\n\n⚠️ Estos números están en más de una factura: ${shared.map(n=>"#"+n).join(", ")}. Para cambiar uno, toca "Historial", abre la factura, toca "Algo necesita corrección" y luego "Número de Factura".`,
+      `\n\n⚠️ These numbers are on more than one invoice: ${shared.map(n=>"#"+n).join(", ")}. To change one, tap "History", open the invoice, tap "Something needs correcting", then "Invoice Number".`):""));
+  return true;
+}
+async function storePhotos(entries){
+  const db=await openPhotoDB();
+  await new Promise((resolve,reject)=>{
+    const tx=db.transaction(PHOTO_DB_STORE,"readwrite");
+    entries.forEach(([id,url])=>tx.objectStore(PHOTO_DB_STORE).put(url,id));
+    tx.oncomplete=()=>resolve();
+    tx.onerror=tx.onabort=()=>reject(tx.error||new Error("photo storage"));
+  });
 }
 
 // Normalizes spoken-out unit/apartment descriptions into a compact "Apt #N" format.

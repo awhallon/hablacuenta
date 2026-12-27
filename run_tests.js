@@ -1935,7 +1935,7 @@ async function testFirstTimeWelcomeAndOnboarding() {
   check("Stage 3 does NOT show the normal 'What type of invoice' greeting yet",
     !stage3Html.includes("What type of invoice do you need"));
   check("Stage 3 shows one large My Info button where the text box was",
-    win.document.querySelectorAll("#chipArea > *").length === 1 && win.document.getElementById("setupMyInfoBtn").textContent === "My Info" && stage3Html.includes("below to get started"));
+    win.document.querySelector("#chipArea").firstElementChild.id === "setupMyInfoBtn" && win.document.getElementById("setupMyInfoBtn").textContent === "My Info" && stage3Html.includes("below to get started"));
   check("Nothing pulses at the top any more",
     !win.document.getElementById("navSettings").classList.contains("attn-highlight") && !win.document.querySelector("style").textContent.includes("attnPulse"));
   win.eval(`handleNextStep()`);
@@ -3870,6 +3870,97 @@ async function testLeavingMyInfo() {
   check("With an invoice open, it comes back with the new number", h.preview().includes("#10060") && h.chat().includes("with labor will be #10060. You can keep going where you were."));
 }
 
+async function testMovingToANewPhone() {
+  console.log("\n=== TEST SUITE 79: Moving everything to a new phone ===");
+  const read = (h, f) => new Promise(r => { const x = new h.win.FileReader(); x.onload = () => r(x.result); x.readAsText(f); });
+  const ls = (h, k) => JSON.parse(h.win.localStorage.getItem(k) || "[]");
+  const PIC = "data:image/jpeg;base64,AAAA", PIC2 = "data:image/png;base64,BBBB";
+  const setup = (h, yes) => { h.alerts = []; h.asked = []; h.win.alert = (m) => h.alerts.push(m); h.win.confirm = (m) => { h.asked.push(m); return yes !== false; }; };
+  const legacy = { type: "labor", invNum: 10021, invoiceData: batchBInvoice({ job_address: "9 Old St, Carson CA 90745" }), receipts: [], jobPhotos: [], created_at: "2026-10-01T00:00:00Z" };
+
+  // Old phone
+  const o = batchBDom("bplw", { alfonso_history: JSON.stringify([legacy]), laborNum: "10022", matNum: "20005",
+    alfonso_clients: JSON.stringify([{ name: "Maria Lopez", address: "2 M St", email: "", phone: "" }, { name: "Bob", address: "1 B St", email: "", phone: "" }]),
+    addresses_maria_lopez: JSON.stringify([{ id: "1", display: "1 A St", full: "1 A St, Carson CA 90745" }]) });
+  await wait(120); setup(o);
+  o.ev(`invoiceType = "labor"; invoiceData = ${JSON.stringify(batchBInvoice({ notes: "Gate <b> 12" }))}; setInvoiceDates(invoiceData); showInvoicePreview(invoiceData);`);
+  o.win.PIC = PIC; o.win.PIC2 = PIC2;
+  await o.ev(`savePhotoBlob(PIC).then(id => { jobPhotos = [id]; })`);
+  o.ev(`invoiceData.assignedInvNum = 10022; claimInvoiceNumber("labor", 10022); recordInvoiceHistory("labor", 10022);`);
+  o.ev(`resetChat(); invoiceType = "labor"; invoiceData = ${JSON.stringify(batchBInvoice({ job_address: "3 Draft St" }))}; setInvoiceDates(invoiceData); showInvoicePreview(invoiceData);`);
+  await o.ev(`savePhotoBlob(PIC2).then(id => { jobPhotos = [id]; })`);
+  o.ev(`saveForLater()`);
+  await o.press("navSettings");
+  check("My Info offers both directions", o.shown("btnSendData") && o.shown("btnGetData"));
+  let shared = null, fail = "NotAllowedError";
+  o.win.navigator.canShare = () => true;
+  o.win.navigator.share = async (x) => { if (fail) throw Object.assign(new Error("x"), { name: fail }); shared = x.files[0]; };
+  await o.press("btnSendData"); await wait(80);
+  check("If the phone wants another tap, it says so", o.doc.getElementById("moveStatus").textContent.includes("Tap the button again to send it"));
+  fail = "AbortError"; await o.press("btnSendData");
+  check("Canceling says it wasn't sent", o.doc.getElementById("moveStatus").textContent.includes("Not sent"));
+  fail = null; await o.press("btnSendData"); await wait(80);
+  check("One .txt file is shared, with the next steps on screen", /^Hablacuenta-\d{4}-\d\d-\d\d\.txt$/.test(shared.name) && shared.type === "text/plain" && o.doc.getElementById("moveStatus").textContent.includes("Now, on the new phone"));
+  const text = await read(o, shared);
+  check("Sending changes nothing on the old phone", ls(o, "alfonso_history").length === 2 && ls(o, "alfonso_incomplete").length === 1);
+
+  // Brand-new phone
+  const n = batchBDom("bplw", { contractor_info: "", app_lang: "en" });
+  await wait(120); setup(n);
+  await n.tap("English");
+  check("Setup offers to get the data", !!n.doc.getElementById("setupGetDataBtn"));
+  n.win.TEXT = text; await n.ev(`receiveData(TEXT)`);
+  check("It asks first, with the counts", n.asked[0].includes("2 finished invoices, 1 uncompleted ones and 2 clients"));
+  check("Everything arrives", ls(n, "alfonso_history").map(h => h.invNum).sort().join() === "10021,10022" && ls(n, "alfonso_incomplete").length === 1 && ls(n, "alfonso_clients").length === 2 && ls(n, "addresses_maria_lopez").length === 1);
+  check("My Info arrives and setup is finished", n.ev("contractorInfo.firstName") === "Alfonso" && n.doc.getElementById("headerTitleText").textContent === "Alfonso S" && !!n.chip("Labor Only") && n.shown("nextBtn"));
+  check("Counting goes on from the old phone", n.ev(`nextInvoiceNumber("labor")`) === 10023 && n.ev("matNum") === 20005 && n.chat().includes("will be #10023"));
+  const photo = await n.ev(`getPhotoBlob(invoiceHistory.find(h => h.invNum === 10022).jobPhotos[0])`);
+  const photo2 = await n.ev(`getPhotoBlob(incompleteInvoices[0].jobPhotos[0])`);
+  check("Photos arrive", photo === PIC && photo2 === PIC2);
+  check("Notes arrive exactly", n.ev(`invoiceHistory.find(h => h.invNum === 10022).invoiceData.notes`) === "Gate <b> 12");
+  const r = batchBDom("bplw", Object.fromEntries(Object.entries(n.win.localStorage)));
+  await wait(120);
+  check("Still there after reopening", r.ev("invoiceHistory.length") === 2 && r.ev("contractorInfo.firstName") === "Alfonso");
+  await n.ev(`receiveData(TEXT)`);
+  check("The same file twice adds nothing", ls(n, "alfonso_history").length === 2 && ls(n, "alfonso_incomplete").length === 1 && ls(n, "alfonso_clients").length === 2 && n.chat().includes("already on this phone"));
+
+  // A phone already in use, with an invoice under way and a number used on both
+  const mine = { type: "labor", invNum: 10021, invoiceData: batchBInvoice({ uid: "mine", assignedInvNum: 10021, invoice_date: "12/26/2026", job_address: "7 New St" }), receipts: [], jobPhotos: [], created_at: "2026-12-26T00:00:00Z" };
+  const u = batchBDom("bplw", { alfonso_history: JSON.stringify([mine]), laborNum: "10024", alfonso_clients: JSON.stringify([{ name: "MARÍA LOPEZ", address: "", email: "m@x.com", phone: "" }]) });
+  await wait(120); setup(u, false);
+  u.win.TEXT = text;
+  await u.ev(`receiveData(TEXT)`);
+  check("Cancel changes nothing", ls(u, "alfonso_history").length === 1 && ls(u, "alfonso_clients").length === 1);
+  setup(u);
+  u.replies.push("BPLW Management or different client?"); await u.tap("Labor Only");
+  await u.press("navSettings"); u.doc.getElementById("setPhone").value = "3105551212";
+  await u.ev(`receiveData(TEXT)`);
+  check("Merged: nothing lost, client not doubled, blanks filled", ls(u, "alfonso_history").length === 3 && ls(u, "alfonso_clients").length === 2 && JSON.stringify(ls(u, "alfonso_clients")[0]) === JSON.stringify({ name: "MARÍA LOPEZ", address: "2 M St", email: "m@x.com", phone: "" }));
+  check("This phone's own My Info is kept, even what wasn't saved yet", u.ev("contractorInfo.phone") === "310-555-1212");
+  check("The higher counter wins", u.ev("laborNum") === 10024);
+  check("The invoice under way is still there", u.shown("mainPanel") && u.ev("messages.length") === 2);
+  check("It points out a number on two invoices", u.chat().includes("on more than one invoice: #10021."));
+  const at = u.ev(`invoiceHistory.findIndex(h => h.invoiceData.job_address.startsWith("9 Old"))`);
+  u.ev(`showHistory(); viewHistoryInvoice(${at})`);
+  u.button("Something needs correcting").click(); u.button("Notes").click(); u.doc.getElementById("editFieldInput").value = "old one"; u.button("Save Changes").click();
+  check("Correcting one of the two leaves the other alone", u.ev(`invoiceHistory.filter(h => h.invoiceData.notes === "old one").length`) === 1 && u.ev(`invoiceHistory.find(h => h.invoiceData.uid === "mine").invoiceData.job_address`) === "7 New St" && ls(u, "alfonso_history").length === 3);
+  u.button("Something needs correcting").click(); u.button("Invoice Number").click(); u.doc.getElementById("editNumberInput").value = "10019"; u.button("Save Changes").click();
+  check("and its number can be changed", u.ev(`invoiceHistory.map(h => h.invNum).sort().join()`) === "10019,10021,10022");
+
+  // Bad files, no space
+  const b = batchBDom("bplw");
+  await wait(120); setup(b);
+  for (const bad of ["hello", "{}", text.slice(0, 300), '{"app":"hablacuenta","version":1}']) { b.win.TEXT = bad; await b.ev(`receiveData(TEXT)`); }
+  check("A wrong or cut-off file is refused", b.alerts.length === 4 && b.asked.length === 0 && ls(b, "alfonso_history").length === 0);
+  b.win.TEXT = text.replace("Bob", "Bob<img src=x>"); await b.ev(`receiveData(TEXT)`);
+  check("A file can't bring in HTML", !b.win.localStorage.getItem("alfonso_clients").includes("<"));
+  const f = batchBDom("bplw", { alfonso_history: JSON.stringify([mine]) });
+  await wait(120); setup(f); f.win.TEXT = text;
+  f.ev(`const realSet = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === "alfonso_incomplete") throw new Error("full"); return realSet.call(this, k, v); };`);
+  await f.ev(`receiveData(TEXT)`);
+  check("No space: says so and changes nothing", f.alerts.length === 1 && f.alerts[0].includes("Nothing was changed") && ls(f, "alfonso_history").length === 1 && f.ev("invoiceHistory.length") === 1 && f.win.localStorage.getItem("addresses_maria_lopez") === null);
+}
+
 async function testBatchBBackToAddress() {
   console.log("\n=== TEST SUITE 63: Batch B1 — Back shows the address chips again ===");
   const h = batchBDom("bplw");
@@ -4344,6 +4435,7 @@ async function testJuly2BatchColorAndLayoutFixes() {
     await testFixSomethingFromTheSummary();
     await testNewInvoiceAfterFinishing();
     await testLeavingMyInfo();
+    await testMovingToANewPhone();
   } catch (e) {
     console.log("FATAL TEST ERROR:", e.message);
     console.log(e.stack);

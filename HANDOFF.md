@@ -21,7 +21,7 @@ _Last updated: 2026-12-23 (Batch B on main, proposal written)_
 - **After that:** stop. The Backlog stays unbuilt until Andy picks from it.
 - **Waiting on Andy:** see "Open questions" (first one is about Save Invoice).
 
-Test suite: 964 passed, 0 failed (Batch B had 841; the tests for the removed
+Test suite: 989 passed, 0 failed (Batch B had 841; the tests for the removed
 ES/EN switches, Suites 43 and 44, were deleted and others rewritten). run_tests.js needs jsdom and
 fake-indexeddb@5 installed outside the repo, with NODE_PATH pointing there.
 
@@ -159,8 +159,16 @@ fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home sc
      a gap in the numbers instead of a duplicate.
    - Two phones counting separately is NOT a concern (Andy, 2026-12-26: Alfonso
      isn't making his own invoices yet).
-   - Not solved: clients, job addresses, History and drafts stay on the old phone.
-     Moving them (backup/restore) is a separate idea, not decided.
+   - Moving everything to a new phone (Andy asked 2026-12-26): BUILT and tested, NOT
+     pushed. My Info > "Switching phones?": the old phone makes one file (finished and
+     uncompleted invoices, photos, clients, job addresses, My Info, next numbers) and the
+     new phone adds it to what it has. Also offered on the first-time setup screen.
+     Nothing is erased; the same file twice adds nothing; if two invoices end up with one
+     number, the app lists it. The language choice is not moved.
+     - The file is not locked: anyone who has it can read the invoices in it.
+     - Not tested: sharing the file between two real phones (Andy to test).
+     - It is a one-time copy, not automatic backup. A phone lost or broken before
+       sending still loses everything.
 
 **From the outside AI tester (live site), sent by Andy 2026-12-26. Reproduce each
 problem before changing anything. Plan first; build only after Andy says proceed.**
