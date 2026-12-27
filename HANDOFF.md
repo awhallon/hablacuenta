@@ -159,8 +159,7 @@ fixed — DO NOT CHANGE). App runs on Andy's Android phone, installed to home sc
      a gap in the numbers instead of a duplicate.
    - Two phones counting separately is NOT a concern (Andy, 2026-12-26: Alfonso
      isn't making his own invoices yet).
-   - Moving everything to a new phone (Andy asked 2026-12-26): BUILT and tested, NOT
-     pushed. My Info > "Switching phones?": the old phone makes one file (finished and
+   - Moving everything to a new phone (Andy asked 2026-12-26): DONE, pushed to main 2026-12-27. My Info > "Switching phones?": the old phone makes one file (finished and
      uncompleted invoices, photos, clients, job addresses, My Info, next numbers) and the
      new phone adds it to what it has. Also offered on the first-time setup screen.
      Nothing is erased; the same file twice adds nothing; if two invoices end up with one
@@ -232,25 +231,25 @@ So email and phone are no longer asked in the interview.
   each showing its current value, then continues to notes. A typed answer that isn't a clear
   yes opens them too. Back disappears after a correction, so the correction can't be lost.
   Also fixed: the date and amount boxes ran off the screen when correcting receipts on a phone.
-- Save Invoice (Andy, 2026-12-27: "I saved them, but they're not in the history"): BUILT
-  and tested, NOT pushed. Nothing was lost; they were in Uncompleted. Save Invoice now puts
+- Save Invoice (Andy, 2026-12-27: "I saved them, but they're not in the history"): DONE, pushed to main 2026-12-27.
+   Nothing was lost; they were in Uncompleted. Save Invoice now puts
   the invoice in History with its own number, and Save and Finish Later (now also on the
   finished draft screen) keeps unfinished ones in Uncompleted. This changes part of C9.
   Invoices already in Uncompleted stay there until opened and saved once more.
 - App open twice on one phone (found 2026-12-27 while checking Andy's photos): saving in
-  one window could erase an invoice finished in the other and reuse its number. FIXED and
-  tested, NOT pushed. Not known whether this ever happened on Andy's phone.
+  one window could erase an invoice finished in the other and reuse its number. FIXED, pushed to main 2026-12-27.
+   Not known whether this ever happened on Andy's phone.
 - 1001 Cherry Ave Unit 102 in both History (#10023) and Uncompleted (Andy's photo): cause
   not proven; most likely saved once and entered again. Uncompleted now shows each price
   and "Looks the same as #... in History" (same customer, address, date and total). Deleting
-  the extra copy no longer deletes photos that History still uses. NOT pushed.
-- Voice typing put the last answer back in the box (Andy's photo, 2026-12-27): BUILT and
-  tested, NOT pushed. Likely the phone's voice typing delivering its tidied-up text after
+  the extra copy no longer deletes photos that History still uses. Pushed 2026-12-27.
+- Voice typing put the last answer back in the box (Andy's photo, 2026-12-27): DONE, pushed to main 2026-12-27.
+   Likely the phone's voice typing delivering its tidied-up text after
   the answer was sent. The app now clears a copy of the answer just sent (3+ words, same
   numbers, within 30 seconds, once). A different price is never cleared. Not tested with
   real voice typing on a phone.
-- Leaving My Info (Andy's photo, 2026-12-26: "not clear where you can go"): BUILT and
-  tested, NOT pushed. Save now closes My Info, returns to the main screen and says what is
+- Leaving My Info (Andy's photo, 2026-12-26: "not clear where you can go"): DONE, pushed to main 2026-12-27.
+   Save now closes My Info, returns to the main screen and says what is
   next, including a changed next invoice number. The "Done" button is gone. Tapping another
   tab with unsaved changes asks to save them. A next number already used no longer blocks
   saving: the app uses the first free one after it and says so.
