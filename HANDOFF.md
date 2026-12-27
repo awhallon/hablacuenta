@@ -21,7 +21,7 @@ _Last updated: 2026-12-23 (Batch B on main, proposal written)_
 - **After that:** stop. The Backlog stays unbuilt until Andy picks from it.
 - **Waiting on Andy:** see "Open questions" (first one is about Save Invoice).
 
-Test suite: 999 passed, 0 failed (Batch B had 841; the tests for the removed
+Test suite: 1008 passed, 0 failed (Batch B had 841; the tests for the removed
 ES/EN switches, Suites 43 and 44, were deleted and others rewritten). run_tests.js needs jsdom and
 fake-indexeddb@5 installed outside the repo, with NODE_PATH pointing there.
 
@@ -232,11 +232,11 @@ So email and phone are no longer asked in the interview.
   each showing its current value, then continues to notes. A typed answer that isn't a clear
   yes opens them too. Back disappears after a correction, so the correction can't be lost.
   Also fixed: the date and amount boxes ran off the screen when correcting receipts on a phone.
-- OPEN (Andy, 2026-12-27): "I saved them, but they're not in the history." In the code,
-  Save Invoice only puts an invoice in Uncompleted; View PDF or Share is what moves it to
-  History and fixes its number. Waiting on Andy to confirm they are in Uncompleted.
-  Proposed: Save Invoice puts it in History with its number; Save and Finish Later stays
-  for unfinished ones. Not built.
+- Save Invoice (Andy, 2026-12-27: "I saved them, but they're not in the history"): BUILT
+  and tested, NOT pushed. Nothing was lost; they were in Uncompleted. Save Invoice now puts
+  the invoice in History with its own number, and Save and Finish Later (now also on the
+  finished draft screen) keeps unfinished ones in Uncompleted. This changes part of C9.
+  Invoices already in Uncompleted stay there until opened and saved once more.
 - Voice typing put the last answer back in the box (Andy's photo, 2026-12-27): BUILT and
   tested, NOT pushed. Likely the phone's voice typing delivering its tidied-up text after
   the answer was sent. The app now clears a copy of the answer just sent (3+ words, same

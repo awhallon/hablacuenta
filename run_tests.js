@@ -1422,10 +1422,10 @@ async function testMidConversationSaveAndResume() {
   win4.eval(`
     invoiceData = {done:true, job_address:"456 Old Flow", date:"June 1, 2026", bill_to_name:"Test", bill_to_address:"x", materials_items:[{vendor:"A",desc:"B",date:"x",amount:10}], work_items:[]};
     receipts = [{dataUrl:"data:image/jpeg;base64,X"}];
-    saveForLater();
+    storeDraft();
   `);
   const oldStyleEntries = JSON.parse(win4.eval('JSON.stringify(incompleteInvoices)'));
-  check("Original finished-invoice saveForLater still works and has no 'kind' field (backward compatible)",
+  check("A saved draft (storeDraft) still works and has no 'kind' field (backward compatible)",
     oldStyleEntries.length === 1 && !oldStyleEntries[0].kind);
   win4.eval(`renderIncompleteList()`);
   const oldStyleHtml = win4.document.getElementById("incompleteList").innerHTML;
@@ -3650,12 +3650,14 @@ async function testFinishedInvoicesOnlyInHistory() {
   const hist = () => JSON.parse(h.win.localStorage.getItem("alfonso_history") || "[]"), inc = () => JSON.parse(h.win.localStorage.getItem("alfonso_incomplete") || "[]");
   const set = (id, v) => { h.doc.getElementById(id).value = v; };
   const make = (over) => h.ev(`resetChat(); invoiceType = "labor"; invoiceData = ${JSON.stringify(batchBInvoice(over))}; setInvoiceDates(invoiceData); showInvoicePreview(invoiceData);`);
-  make(); h.button("Save Invoice").click();
-  check("Unfinished: Save Invoice puts it in Uncompleted", inc().length === 1 && hist().length === 0);
+  make(); await h.press("midSaveBtn");
+  check("Unfinished: Save and Finish Later on the draft puts it in Uncompleted", inc().length === 1 && hist().length === 0);
+  h.ev(`continueIncomplete(0)`);
   await h.ev(`generatePDF("labor", null)`);
   check("Once its PDF is made it moves to History", inc().length === 0 && hist().length === 1);
   check("Save Invoice is replaced by Finished", !h.button("Save Invoice") && !!h.button("Finished"));
-  h.ev(`saveForLater()`);
+  check("Save and Finish Later is not offered on a finished invoice", !h.shown("midSaveBtn"));
+  h.ev(`saveConversationForLater(); invoiceData = invoiceHistory[0].invoiceData; invoiceType = "labor"; showInvoicePreview(invoiceData)`);
   check("Saving a finished invoice never puts it back in Uncompleted", inc().length === 0 && hist().length === 1);
   h.button("Something needs correcting").click(); h.button("Notes").click(); set("editFieldInput", "Fixed"); h.button("Save Changes").click();
   check("A correction goes straight into History", hist().length === 1 && hist()[0].invoiceData.notes === "Fixed" && h.chat().includes("Correction saved in History"));
@@ -3833,10 +3835,10 @@ async function testNewInvoiceAfterFinishing() {
   h.button("New Invoice").click();
   check("It starts a new invoice", !h.preview() && !!h.chip("Labor Only") && h.ev("invoiceData") === null && h.ev("draftStep") === null);
   check("The finished one is in History, with a photo added late", get("alfonso_history").length === 1 && h.ev("invoiceHistory[0].receipts.length") === 1 && get("alfonso_incomplete").length === 0);
-  make(); h.button("Save Invoice").click(); h.ev(`saveForLater()`);
+  make(); h.button("Save Invoice").click();
   check("Saved: offered once", h.doc.querySelectorAll("#nextInvoiceBtn").length === 1);
   h.button("New Invoice").click();
-  check("The saved one is in Uncompleted once", get("alfonso_incomplete").length === 1 && !!h.chip("Labor Only"));
+  check("The saved one is in History once", get("alfonso_incomplete").length === 0 && get("alfonso_history").length === 2 && !!h.chip("Labor Only"));
   h.ev(`showHistory(); viewHistoryInvoice(0)`);
   check("Not added when viewing an invoice from History", !h.button("New Invoice"));
 }
@@ -3889,7 +3891,7 @@ async function testMovingToANewPhone() {
   o.ev(`invoiceData.assignedInvNum = 10022; claimInvoiceNumber("labor", 10022); recordInvoiceHistory("labor", 10022);`);
   o.ev(`resetChat(); invoiceType = "labor"; invoiceData = ${JSON.stringify(batchBInvoice({ job_address: "3 Draft St" }))}; setInvoiceDates(invoiceData); showInvoicePreview(invoiceData);`);
   await o.ev(`savePhotoBlob(PIC2).then(id => { jobPhotos = [id]; })`);
-  o.ev(`saveForLater()`);
+  o.ev(`storeDraft()`);
   await o.press("navSettings");
   check("My Info offers both directions", o.shown("btnSendData") && o.shown("btnGetData"));
   let shared = null, fail = "NotAllowedError";
@@ -3991,6 +3993,42 @@ async function testVoiceTypingEcho() {
   const same = (a, b) => h.ev(`sameAnswer(${JSON.stringify(a)}, ${JSON.stringify(b)})`);
   check("Spanish numbers match too", same("Pintar la cocina ciento veinte dólares", "Pintar la cocina $120.") && same("Poner piso nuevo mil doscientos cincuenta dólares", "Poner piso nuevo $1,250.00") && !same("Pintar la cocina ciento veinte dólares", "Pintar la cocina $130"));
   check("Larger English numbers match", same("New roof two thousand five hundred dollars", "New roof $2,500") && !same("New roof $12.50", "New roof $12"));
+}
+
+async function testSaveInvoiceGoesToHistory() {
+  console.log("\n=== TEST SUITE 81: Save Invoice puts it in History ===");
+  const h = batchBDom("bplw", { laborNum: "10023" });
+  await wait(120);
+  const get = (k) => JSON.parse(h.win.localStorage.getItem(k) || "[]"), hist = () => get("alfonso_history"), inc = () => get("alfonso_incomplete");
+  const make = (addr, over) => h.ev(`resetChat(); invoiceType = "labor"; invoiceData = ${JSON.stringify(batchBInvoice(Object.assign({ job_address: addr }, over)))}; setInvoiceDates(invoiceData); showInvoicePreview(invoiceData);`);
+  make("1 A St"); h.button("Save Invoice").click();
+  check("One tap puts it in History, not in Uncompleted", hist().length === 1 && inc().length === 0 && hist()[0].invNum === 10023);
+  check("It says so, with the number", h.chat().includes('Invoice #10023 is in "History"') && !!h.button("Finished — See in History") && !!h.button("New Invoice"));
+  h.button("New Invoice").click();
+  make("2 B St"); h.button("Save Invoice").click(); make("3 C St"); h.button("Save Invoice").click();
+  check("Several in a row each get their own number", hist().map(x => x.invNum).join() === "10025,10024,10023" && h.win.localStorage.getItem("laborNum") === "10026");
+  await h.ev(`generatePDF("labor", null)`);
+  check("Viewing the PDF afterwards keeps the number and one copy", hist().length === 3 && h.win.localStorage.getItem("laborNum") === "10026");
+  h.button("Something needs correcting").click(); h.button("Notes").click(); h.doc.getElementById("editFieldInput").value = "Side gate"; h.button("Save Changes").click();
+  check("Correcting it updates History", hist().length === 3 && hist()[0].invoiceData.notes === "Side gate");
+  await h.press("navHistory");
+  check("All three are listed in History", ["1 A St", "2 B St", "3 C St"].every(a => h.doc.getElementById("historyList").textContent.includes(a)));
+
+  // Andy's phone: saved by the old version, all still in Uncompleted without a number
+  const u = batchBDom("bplw", { laborNum: "10023", alfonso_incomplete: JSON.stringify(["1 A St", "2 B St"].map(a => { const d = batchBInvoice({ job_address: a }); return { invoiceData: d, invoiceType: "labor", receipts: [], jobPhotos: ["data:x"], job_address: a, saved_at: "2026-12-27T17:00:00Z" }; })) });
+  await wait(120);
+  u.ev(`continueIncomplete(0)`); u.button("Save Invoice").click();
+  u.ev(`showIncomplete(); continueIncomplete(0)`); u.button("Save Invoice").click();
+  check("Ones already in Uncompleted move over the same way, photos included", u.ev("incompleteInvoices.length") === 0 && u.ev("invoiceHistory.map(x => x.invNum + x.invoiceData.job_address + x.jobPhotos.length).join()") === "100242 B St1,100231 A St1");
+
+  // Materials series, Spanish, no space
+  make("4 D St", { work_items: [], has_labor: false, has_materials: true, materials_items: [{ vendor: "EDCO", desc: "Dump", date: "6/5/2026", amount: 10 }] });
+  h.ev(`invoiceType = "materials"; lang = "es"; showInvoicePreview(invoiceData)`); h.button("Guardar Factura").click();
+  check("Materials use their own numbers; Spanish message", hist()[0].invNum === 20001 && hist()[0].type === "materials" && h.chat().includes('La factura #20001 está en "Historial"'));
+  h.ev(`lang = "en"`); make("5 E St"); h.ev(`storeDraft()`);
+  h.ev(`const realSet = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === "alfonso_history") throw new Error("full"); return realSet.call(this, k, v); };`);
+  h.button("Save Invoice").click();
+  check("No space: says so, and the invoice stays in Uncompleted", h.chat().includes("out of space") && hist().length === 4 && h.ev("invoiceHistory.length") === 4 && inc().length === 1 && !!h.button("Save Invoice"));
 }
 
 async function testBatchBBackToAddress() {
@@ -4177,9 +4215,7 @@ async function testBatchBMaterialsSaveAndHistory() {
   // Save Invoice
   h.ev(`jobPhotos = ["data:image/png;base64,AA"]`);
   await h.press("nextBtn");
-  h.button("Save Invoice").click();
-  check("B8: Save Invoice confirms on the button", !!h.button("Invoice Saved"));
-  h.ev(`saveForLater()`);
+  h.ev(`storeDraft(); storeDraft()`);
   const stored = () => JSON.parse(h.win.localStorage.getItem("alfonso_incomplete"));
   check("B8: saving twice keeps one entry, with type and job photos", stored().length === 1 && stored()[0].invoiceType === "labor" && stored()[0].jobPhotos.length === 1);
   h.ev(`jobPhotos = []`);
@@ -4469,6 +4505,7 @@ async function testJuly2BatchColorAndLayoutFixes() {
     await testLeavingMyInfo();
     await testMovingToANewPhone();
     await testVoiceTypingEcho();
+    await testSaveInvoiceGoesToHistory();
   } catch (e) {
     console.log("FATAL TEST ERROR:", e.message);
     console.log(e.stack);

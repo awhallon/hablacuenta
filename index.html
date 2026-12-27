@@ -203,7 +203,7 @@ input[type=file]{display:none;}
   <div id="historyPanel" style="display:none;">
     <div class="mgr-panel">
       <h3 id="historyTitle" style="color:#BE185D;">Invoice History</h3>
-      <p id="historyDesc" style="font-size:12px;color:#888;margin-bottom:12px;">Every invoice you've completed and shared or downloaded. Tap one to view or generate it again.</p>
+      <p id="historyDesc" style="font-size:12px;color:#888;margin-bottom:12px;">Every invoice you've saved or shared. Tap one to view or generate it again.</p>
       <button class="new-invoice-btn" id="historyNewInvoiceBtn" style="margin-top:0;margin-bottom:12px;" onclick="startNewInvoiceFromHistory()">+ New Invoice</button>
       <div id="historyList"></div>
     </div>
@@ -932,7 +932,7 @@ function sameInvoice(a,b){
   if(a.uid&&b.uid) return a.uid===b.uid;
   return !!a.assignedInvNum&&a.assignedInvNum===b.assignedInvNum&&a.job_address===b.job_address&&a.bill_to_name===b.bill_to_name;
 }
-// Finished = its PDF was viewed or shared, so it is in History.
+// Finished = it was saved, or its PDF was viewed or shared, so it is in History.
 function finishedEntry(d){return d?invoiceHistory.find(h=>sameInvoice(h.invoiceData,d)):undefined;}
 // Puts the invoice on screen in History, or updates it there, and takes it out of Uncompleted.
 function recordInvoiceHistory(type,invNum){
@@ -957,11 +957,12 @@ function recordInvoiceHistory(type,invNum){
     created_at:new Date().toISOString()
   });
   // Only leave Uncompleted once it is safely stored in History.
-  if(!saveHistory()) return;
+  if(!saveHistory()) return false;
   // From the History screen, a leftover Uncompleted copy may hold different edits, so keep it.
-  if(historyView) return;
+  if(historyView) return true;
   const left=incompleteInvoices.filter(e=>!sameInvoice(e.invoiceData,invoiceData));
   if(left.length!==incompleteInvoices.length){incompleteInvoices=left;saveIncomplete();}
+  return true;
 }
 // A correction to a finished invoice goes straight into History, so it can't be lost.
 function updateIfFinished(){
@@ -1103,7 +1104,7 @@ function applyStaticTranslations(){
   set("incDesc","Facturas que comenzaste pero no terminaste — toca una para continuar donde la dejaste, o elimínala.","Invoices you started but haven't finished — tap one to pick up where you left off, or delete it.");
   set("incBackBtn","← Atrás, No Se Perderá Información","← Back, No Data Will Be Lost");
   set("historyTitle","Historial de Facturas","Invoice History");
-  set("historyDesc","Cada factura que has completado y compartido o descargado. Toca una para verla o generarla de nuevo.","Every invoice you've completed and shared or downloaded. Tap one to view or generate it again.");
+  set("historyDesc","Cada factura que guardaste o compartiste. Toca una para verla o generarla de nuevo.","Every invoice you've saved or shared. Tap one to view or generate it again.");
   set("historyNewInvoiceBtn","+ Nueva Factura","+ New Invoice");
   set("historyViewBackBtn","← Volver al Historial","← Back to History");
   set("jobPhotoTitle","Fotos del trabajo (máx 8, opcional)","Job Photos (optional, max 8)");
@@ -1371,7 +1372,7 @@ const HISTORY_PAGE_SIZE=5;
 let historyShownCount=HISTORY_PAGE_SIZE;
 function renderHistoryList(){
   const el=document.getElementById("historyList");
-  if(!invoiceHistory.length){el.innerHTML=`<div style="font-size:13px;color:#888;padding:8px 0;">${t("Aún no hay facturas. Las facturas que completes y compartas o descargues aparecerán aquí.","No invoices yet. Invoices you complete and share or download will show up here.")}</div>`;return;}
+  if(!invoiceHistory.length){el.innerHTML=`<div style="font-size:13px;color:#888;padding:8px 0;">${t("Aún no hay facturas. Las facturas que guardes o compartas aparecerán aquí.","No invoices yet. Invoices you save or share will show up here.")}</div>`;return;}
   // Newest first by creation time. Keep each entry's real index so viewHistoryInvoice(i) still opens the right one.
   const ordered=invoiceHistory.map((h,i)=>({h,i})).sort((a,b)=>{
     const ta=Date.parse(a.h.created_at)||0, tb=Date.parse(b.h.created_at)||0;
@@ -1941,7 +1942,7 @@ function setDraftStep(step){
   const hasMat=!!invoiceData&&(invoiceData.has_materials||invoiceType==="materials");
   const hasLabor=!!invoiceData&&(invoiceData.has_labor||invoiceType==="labor"||invoiceType==="both");
   setPhotoSections(step==="photos"&&hasLabor,(step==="photos"||step==="draft")&&hasMat);
-  if(step){showBackBtn(true);showMidSaveBtn(step!=="draft");}
+  if(step){showBackBtn(true);showMidSaveBtn(step!=="draft"||!finishedEntry(invoiceData));}
   if(step==="fix") document.getElementById("nextBtn").style.display="none"; // it has its own buttons
 }
 // Going Back removes the chat bubbles that were added since that screen first opened.
@@ -3002,7 +3003,7 @@ function showInvoicePreview(d,viewNum){
       <button class="draft-btn draft-btn-pdf" onclick="generatePDF('${type}',${viewNum||"null"})">📄 ${t("Ver PDF de la Factura","View Invoice PDF")}</button>
       <button class="text-btn" onclick="shareInvoicePDF('${type}',${viewNum||"null"})">📤 ${t("Compartir Factura","Share Invoice")}</button>
       ${viewNum?"":finished?`<button class="draft-btn draft-btn-save" id="finishedBtn" onclick="showHistory()">✓ ${t("Terminada — Ver en Historial","Finished — See in History")}</button>${newInvoiceBtnHtml()}`
-        :`<button class="draft-btn draft-btn-save" onclick="saveForLater()">💾 ${t("Guardar Factura","Save Invoice")}</button>`}`;
+        :`<button class="draft-btn draft-btn-save" onclick="saveInvoice('${type}')">💾 ${t("Guardar Factura","Save Invoice")}</button>`}`;
   if(!viewNum) setDraftStep("draft");
   let html="";
 
@@ -3405,20 +3406,25 @@ function storeDraft(){
   ));
   return -1;
 }
-function saveForLater(){
+// The Save Invoice button: the invoice is done, so it goes to History with its own number.
+// (Save and Finish Later is what keeps an unfinished one in Uncompleted.)
+function saveInvoice(type){
   if(!invoiceData) return;
-  if(updateIfFinished()){showAsFinished();return;}
-  if(storeDraft()<0) return;
-  const btn=document.querySelector("#invoiceArea .draft-btn-save");
-  if(btn){
-    btn.textContent=t("✓ Factura Guardada","✓ Invoice Saved");
-    if(!document.getElementById("nextInvoiceBtn")) btn.insertAdjacentHTML("afterend",newInvoiceBtnHtml());
+  const invNum=ownInvoiceNumber(type);
+  if(!recordInvoiceHistory(type,invNum)){
+    invoiceHistory=invoiceHistory.filter(h=>!sameInvoice(h.invoiceData,invoiceData));
+    addAIMsg(t(
+      "⚠️ No se pudo guardar: este teléfono no tiene espacio. Toca \"Compartir Factura\" para enviarla ahora y no perderla.",
+      "⚠️ Couldn't save: this phone is out of space. Tap \"Share Invoice\" to send it now so you don't lose it."
+    ));
+    return;
   }
+  claimInvoiceNumber(type,invNum);
+  showAsFinished();
   addAIMsg(t(
-    "💾 ¡Guardado! Toca \"Pendientes\" arriba para continuar — puedes seguir editando cualquier parte de esta factura, no solo los recibos.",
-    "💾 Saved! Tap \"Uncompleted\" at the top to continue — you can still edit any part of this invoice, not just add receipts."
+    `💾 ¡Guardada! La factura #${invNum} está en "Historial". Ahí puedes corregirla, ver el PDF o compartirla cuando quieras.`,
+    `💾 Saved! Invoice #${invNum} is in "History". You can correct it, view the PDF or share it from there anytime.`
   ));
-  document.getElementById("chatBox").scrollTop=document.getElementById("chatBox").scrollHeight;
 }
 
 function saveConversationForLater(){
@@ -3555,6 +3561,19 @@ async function translateForPDF(d){
   }
 }
 
+function hasOwnInvoiceNumber(){
+  return !!invoiceData.assignedInvNum&&!invoiceHistory.some(h=>h.invNum===invoiceData.assignedInvNum&&!sameInvoice(h.invoiceData,invoiceData));
+}
+// The number of the invoice on screen. It gets one the first time and then keeps it.
+function ownInvoiceNumber(type){
+  if(!hasOwnInvoiceNumber()){
+    invoiceData.assignedInvNum=nextInvoiceNumber(type);
+    // If this draft is also in Uncompleted, store the number there too, so reopening it later
+    // doesn't give the same invoice a second number.
+    if(incompleteInvoices.some(e=>e.invoiceData===invoiceData)) saveIncomplete();
+  }
+  return invoiceData.assignedInvNum;
+}
 async function buildPDF(type,forceNum){
   if(!invoiceData)return null;
   const d=await translateForPDF(invoiceData);
@@ -3584,15 +3603,9 @@ async function buildPDF(type,forceNum){
   let isFreshAssignment=false;
   if(forceNum){
     invNum=forceNum;
-  } else if(invoiceData.assignedInvNum&&!invoiceHistory.some(h=>h.invNum===invoiceData.assignedInvNum&&!sameInvoice(h.invoiceData,invoiceData))){
-    invNum=invoiceData.assignedInvNum;
   } else {
-    invNum=nextInvoiceNumber(type);
-    invoiceData.assignedInvNum=invNum;
-    isFreshAssignment=true;
-    // If this draft is also in Uncompleted, store the number there too, so reopening it later
-    // doesn't give the same invoice a second number.
-    if(incompleteInvoices.some(e=>e.invoiceData===invoiceData)) saveIncomplete();
+    isFreshAssignment=!hasOwnInvoiceNumber();
+    invNum=ownInvoiceNumber(type);
   }
   doc.setFontSize(10);doc.setFont("helvetica","normal");
   doc.text(`Invoice #${invNum}   ·   ${formatDisplayDate(invoiceDateOf(invoiceData))}`,W-M-16,y+26,{align:"right"});
