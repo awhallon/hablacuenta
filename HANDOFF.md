@@ -21,7 +21,7 @@ _Last updated: 2026-12-23 (Batch B on main, proposal written)_
 - **After that:** stop. The Backlog stays unbuilt until Andy picks from it.
 - **Waiting on Andy:** see "Open questions" (first one is about Save Invoice).
 
-Test suite: 1008 passed, 0 failed (Batch B had 841; the tests for the removed
+Test suite: 1017 passed, 0 failed (Batch B had 841; the tests for the removed
 ES/EN switches, Suites 43 and 44, were deleted and others rewritten). run_tests.js needs jsdom and
 fake-indexeddb@5 installed outside the repo, with NODE_PATH pointing there.
 
@@ -237,6 +237,13 @@ So email and phone are no longer asked in the interview.
   the invoice in History with its own number, and Save and Finish Later (now also on the
   finished draft screen) keeps unfinished ones in Uncompleted. This changes part of C9.
   Invoices already in Uncompleted stay there until opened and saved once more.
+- App open twice on one phone (found 2026-12-27 while checking Andy's photos): saving in
+  one window could erase an invoice finished in the other and reuse its number. FIXED and
+  tested, NOT pushed. Not known whether this ever happened on Andy's phone.
+- 1001 Cherry Ave Unit 102 in both History (#10023) and Uncompleted (Andy's photo): cause
+  not proven; most likely saved once and entered again. Uncompleted now shows each price
+  and "Looks the same as #... in History" (same customer, address, date and total). Deleting
+  the extra copy no longer deletes photos that History still uses. NOT pushed.
 - Voice typing put the last answer back in the box (Andy's photo, 2026-12-27): BUILT and
   tested, NOT pushed. Likely the phone's voice typing delivering its tidied-up text after
   the answer was sent. The app now clears a copy of the answer just sent (3+ words, same

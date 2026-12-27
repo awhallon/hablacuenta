@@ -884,7 +884,7 @@ function addClient(c){
 }
 function loadIncomplete(){try{return JSON.parse(localStorage.getItem("alfonso_incomplete")||"[]");}catch(e){return[];}}
 function saveIncomplete(){
-  try{localStorage.setItem("alfonso_incomplete",JSON.stringify(incompleteInvoices));return true;}
+  try{localStorage.setItem("alfonso_incomplete",JSON.stringify(incompleteInvoices));markStorageSeen();return true;}
   catch(e){return false;}
 }
 function saveLaborNum(){try{localStorage.setItem("laborNum",String(laborNum));}catch(e){}}
@@ -921,9 +921,46 @@ function alertInvoiceNumberUsed(n){
 }
 function loadHistory(){try{return JSON.parse(localStorage.getItem("alfonso_history")||"[]");}catch(e){return[];}}
 function saveHistory(){
-  try{localStorage.setItem("alfonso_history",JSON.stringify(invoiceHistory));return true;}
+  try{localStorage.setItem("alfonso_history",JSON.stringify(invoiceHistory));markStorageSeen();return true;}
   catch(e){return false;}
 }
+// The app can be open twice on one phone (home screen and a browser tab). Each window keeps its own
+// copy of the lists, so before this one is used again it takes over what the other has stored;
+// otherwise its next save would erase the other's invoices and reuse their numbers.
+const SYNCED_KEYS=["alfonso_history","alfonso_incomplete","alfonso_clients","laborNum","matNum","contractor_info"];
+let seenStorage=null;
+function readStorage(){return SYNCED_KEYS.map(k=>{try{return localStorage.getItem(k);}catch(e){return null;}});}
+function markStorageSeen(){seenStorage=readStorage();}
+function newUid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
+function syncFromOtherWindow(){
+  const now=readStorage();
+  if(!seenStorage||now.every((v,i)=>v===seenStorage[i])) return;
+  seenStorage=now;
+  const wasNew=isFirstTimeUser();
+  invoiceHistory=loadHistory();incompleteInvoices=loadIncomplete();savedClients=loadClients();
+  laborNum=parseInt(localStorage.getItem("laborNum")||"10001");
+  matNum=parseInt(localStorage.getItem("matNum")||"20001");
+  contractorInfo=loadContractorInfo();
+  // Reconnect the invoice on screen to its stored entry
+  const draft=historyView?historyView.invoiceData:invoiceData;
+  const own=draft&&draft.uid&&incompleteInvoices.find(e=>e.invoiceData&&e.invoiceData.uid===draft.uid);
+  if(own) own.invoiceData=draft;
+  if(historyView){
+    const i=invoiceHistory.findIndex(h=>h.type===historyView.entry.type&&sameInvoice(h.invoiceData,historyView.entry.invoiceData));
+    if(i>=0) invoiceHistory[i]=historyView.entry;
+  }
+  applyContractorInfoToHeader();
+  const open=id=>document.getElementById(id).style.display==="block";
+  if(open("incompletePanel")) renderIncompleteList();
+  if(open("historyPanel")) renderHistoryList();
+  if(open("managerPanel")) renderClientList();
+  if(wasNew&&!isFirstTimeUser()&&!open("settingsPanel")) resetChat();
+  else if(draftStep==="draft"&&!historyView&&document.querySelector("#invoiceArea .draft-btn-save")) showInvoicePreview(invoiceData);
+}
+window.addEventListener("storage",syncFromOtherWindow);
+window.addEventListener("focus",syncFromOtherWindow);
+window.addEventListener("pageshow",syncFromOtherWindow);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden) syncFromOtherWindow();});
 // Two copies of one invoice share a uid. Invoices saved before uids existed are compared by
 // number, job and customer.
 function sameInvoice(a,b){
@@ -937,7 +974,7 @@ function finishedEntry(d){return d?invoiceHistory.find(h=>sameInvoice(h.invoiceD
 // Puts the invoice on screen in History, or updates it there, and takes it out of Uncompleted.
 function recordInvoiceHistory(type,invNum){
   if(!invoiceData)return;
-  if(!invoiceData.uid) invoiceData.uid=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+  if(!invoiceData.uid) invoiceData.uid=newUid();
   const copy=()=>JSON.parse(JSON.stringify(invoiceData));
   // Avoid duplicate entries if the same invoice is shared/downloaded multiple times
   // (Two different invoices can share a number after moving data from another phone, so compare
@@ -1475,6 +1512,14 @@ function saveClientEdit(i){
   renderClientList();
 }
 function deleteClient(i){savedClients.splice(i,1);saveClients();renderClientList();}
+function totalOf(d){return [...(d.work_items||[]),...(d.materials_items||[])].reduce((s,x)=>s+(parseFloat(x.amount)||0),0);}
+// The same job entered twice: finished once, and still waiting here under a different copy.
+function finishedLookAlike(d){
+  if(!d||!norm(d.job_address)) return undefined;
+  const day=x=>formatDisplayDate(completionDateOf(x)||invoiceDateOf(x));
+  return invoiceHistory.find(h=>norm(h.invoiceData.job_address)===norm(d.job_address)&&norm(h.invoiceData.bill_to_name)===norm(d.bill_to_name)
+    &&totalOf(h.invoiceData).toFixed(2)===totalOf(d).toFixed(2)&&day(h.invoiceData)===day(d));
+}
 function renderIncompleteList(){
   const el=document.getElementById("incompleteList");
   if(!incompleteInvoices.length){el.innerHTML=`<div style="font-size:13px;color:#888;padding:8px 0;">${t("No hay facturas pendientes. Si guardas una factura a medio terminar, aparecerá aquí.","No uncompleted invoices. If you save an invoice partway through, it'll appear here.")}</div>`;return;}
@@ -1488,10 +1533,12 @@ function renderIncompleteList(){
         <button class="incomplete-del-btn" onclick="deleteIncomplete(${i})">${t("Eliminar","Delete")}</button>
       </div>`;
     }
+    const twin=finishedLookAlike(inv.invoiceData);
     return `<div class="incomplete-item-row">
       <div class="incomplete-item-info" onclick="continueIncomplete(${i})">
         <div class="incomplete-title">${inv.job_address||t("Trabajo Pendiente","Job TBD")}</div>
-        <div class="incomplete-sub">${inv.receipts_count||0} ${t("recibo(s)","receipt(s)")} · ${inv.date||t("Fecha Pendiente","Date TBD")} · ${t("Toca para continuar","Tap to continue")}</div>
+        <div class="incomplete-sub">${inv.invoiceData?`<b style="color:#111;">${fmt(totalOf(inv.invoiceData))}</b> · `:""}${inv.receipts_count||0} ${t("recibo(s)","receipt(s)")} · ${inv.date||t("Fecha Pendiente","Date TBD")} · ${t("Toca para continuar","Tap to continue")}</div>
+        ${twin?`<div class="incomplete-sub" style="color:#B45309;font-weight:600;">⚠️ ${t(`Parece la misma que la #${twin.invNum} de Historial`,`Looks the same as #${twin.invNum} in History`)}</div>`:""}
       </div>
       <button class="incomplete-del-btn" onclick="deleteIncomplete(${i})">${t("Eliminar","Delete")}</button>
     </div>`;
@@ -1501,9 +1548,10 @@ function deleteIncomplete(i){
   const inv=incompleteInvoices[i];
   // Clean up any photos this entry referenced in IndexedDB, so deleting from the list doesn't
   // leave orphaned photo blobs taking up storage indefinitely.
-  (inv.receipts||[]).forEach(id=>deletePhotoBlob(id));
-  (inv.jobPhotos||[]).forEach(id=>deletePhotoBlob(id));
   incompleteInvoices.splice(i,1);
+  // Another copy of the invoice may still use the same photos.
+  const inUse=new Set([...invoiceHistory,...incompleteInvoices].flatMap(x=>[...(x.receipts||[]),...(x.jobPhotos||[])]));
+  [...(inv.receipts||[]),...(inv.jobPhotos||[])].filter(id=>!inUse.has(id)).forEach(id=>deletePhotoBlob(id));
   saveIncomplete();
   renderIncompleteList();
 }
@@ -1554,6 +1602,7 @@ function continueIncomplete(i){
   }
   // A finished draft: reopen it as a draft.
   invoiceData=inv.invoiceData;
+  if(!invoiceData.uid){invoiceData.uid=newUid();saveIncomplete();}
   receipts=[...(inv.receipts||[])];
   jobPhotos=[...(inv.jobPhotos||[])];
   // Entries saved before invoiceType was stored could only be materials or combined invoices.
@@ -3385,6 +3434,7 @@ function saveFieldEdit(key){
 // Puts the draft in Uncompleted, updating its entry if it is already there. Returns the entry's
 // position in the list, or -1 if it could not be saved.
 function storeDraft(){
+  if(!invoiceData.uid) invoiceData.uid=newUid();
   const entry={
     invoiceData,
     invoiceType,
@@ -3484,6 +3534,7 @@ function askWhatNextAfterSave(savedIndex){
 
 function showPostSaveChoiceChips(savedIndex){
   hideInputRow();
+  const savedAt=(incompleteInvoices[savedIndex]||{}).saved_at;
   awaitingPostSaveChoice=true;
   const area=document.getElementById("chipArea");area.innerHTML="";
   const wrap=document.createElement("div");
@@ -3493,7 +3544,7 @@ function showPostSaveChoiceChips(savedIndex){
   returnChip.onclick=()=>{awaitingPostSaveChoice=false;resetChat();};
   const continueChip=document.createElement("div");continueChip.className="chip new";
   continueChip.textContent=t("Seguir con esta factura","Continue working on this invoice");
-  continueChip.onclick=()=>{awaitingPostSaveChoice=false;continueIncomplete(savedIndex);};
+  continueChip.onclick=()=>{awaitingPostSaveChoice=false;const at=incompleteInvoices.findIndex(e=>e.saved_at===savedAt);if(at<0) showIncomplete(); else continueIncomplete(at);};
   wrap.appendChild(returnChip);wrap.appendChild(continueChip);
   area.appendChild(wrap);
 }
@@ -3946,7 +3997,7 @@ function applyContractorInfoToHeader(){
   document.getElementById("headerTitleText").textContent=displayName;
   document.title=displayName;
 }
-window.onload=()=>{cleanUpFinished();applyContractorInfoToHeader();showLanguageChoices();resetChat();};
+window.onload=()=>{markStorageSeen();cleanUpFinished();applyContractorInfoToHeader();showLanguageChoices();resetChat();};
 </script>
 </body>
 </html>

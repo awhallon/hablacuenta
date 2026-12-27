@@ -4031,6 +4031,48 @@ async function testSaveInvoiceGoesToHistory() {
   check("No space: says so, and the invoice stays in Uncompleted", h.chat().includes("out of space") && hist().length === 4 && h.ev("invoiceHistory.length") === 4 && inc().length === 1 && !!h.button("Save Invoice"));
 }
 
+async function testTwoWindowsAndLookAlikes() {
+  console.log("\n=== TEST SUITE 82: App open twice; same job entered twice ===");
+  const inv = (a, over) => batchBInvoice(Object.assign({ job_address: a, invoice_date: "12/26/2026" }, over));
+  const entry = (d, n) => ({ invoiceData: d, invoiceType: "labor", receipts: [], jobPhotos: [], job_address: d.job_address, date: d.invoice_date, saved_at: "2026-12-26T10:0" + n + ":00Z" });
+  const start = { laborNum: "10023", alfonso_incomplete: JSON.stringify([entry(inv("1 A St"), 1), entry(inv("2 B St"), 2)]) };
+  const a = batchBDom("bplw", start), b = batchBDom("bplw", start);
+  await wait(120);
+  const get = (h, k) => JSON.parse(h.win.localStorage.getItem(k) || "[]");
+  // jsdom windows don't share storage, so copy it across as the browser would
+  const toOther = (x, y, ev) => { ["alfonso_history", "alfonso_incomplete", "alfonso_clients", "laborNum", "matNum", "contractor_info"].forEach(k => { const v = x.win.localStorage.getItem(k); if (v === null) y.win.localStorage.removeItem(k); else y.win.localStorage.setItem(k, v); }); y.win.dispatchEvent(new y.win.Event(ev)); };
+  await b.press("navUncompleted");
+  a.ev(`continueIncomplete(0)`); a.button("Save Invoice").click();
+  toOther(a, b, "storage");
+  check("The other window's list updates at once", !b.doc.getElementById("incompleteList").textContent.includes("1 A St") && b.ev("incompleteInvoices.length") === 1);
+  b.ev(`continueIncomplete(0)`); b.button("Save Invoice").click();
+  check("Saving there erases nothing and doesn't reuse the number", get(b, "alfonso_history").map(h => h.invNum + h.invoiceData.job_address).join() === "100242 B St,100231 A St" && get(b, "alfonso_incomplete").length === 0);
+
+  a.ev(`resetChat(); invoiceType = "labor"; invoiceData = ${JSON.stringify(inv("3 C St"))}; setInvoiceDates(invoiceData); showInvoicePreview(invoiceData); storeDraft();`);
+  a.win.localStorage.setItem("alfonso_history", b.win.localStorage.getItem("alfonso_history")); a.win.localStorage.setItem("laborNum", "10025");
+  a.win.dispatchEvent(new a.win.Event("focus"));
+  check("A draft on screen stays, with the new next number", a.preview().includes("3 C St") && a.preview().includes("#10025"));
+  a.button("Save Invoice").click();
+  check("...and still leaves Uncompleted when saved", !get(a, "alfonso_incomplete").some(e => e.job_address === "3 C St") && get(a, "alfonso_history").length === 3);
+  a.ev(`showHistory(); viewHistoryInvoice(1)`);
+  toOther(b, a, "focus");
+  a.button("Something needs correcting").click(); a.button("Notes").click(); a.doc.getElementById("editFieldInput").value = "Zed"; a.button("Save Changes").click();
+  check("Correcting from History still reaches the right invoice", get(a, "alfonso_history").filter(h => h.invoiceData.notes === "Zed").map(h => h.invoiceData.job_address).join() === "2 B St" && get(a, "alfonso_history").length === 2);
+  const before = a.ev("invoiceHistory"); a.win.dispatchEvent(new a.win.Event("focus"));
+  check("Coming back with nothing new changes nothing", a.ev("invoiceHistory") === before);
+
+  // Andy's photo: 1001 Cherry in both lists
+  const done = { type: "labor", invNum: 10023, invoiceData: inv("1001 Cherry Ave Unit 102, Long Beach CA 90813", { uid: "x", assignedInvNum: 10023 }), receipts: [], jobPhotos: ["photo_1"], created_at: "2026-12-26T00:00:00Z" };
+  const twice = Object.assign(entry(inv("1001 Cherry Ave Unit 102, Long Beach CA 90813"), 1), { jobPhotos: ["photo_1", "photo_2"] });
+  const c = batchBDom("bplw", { alfonso_history: JSON.stringify([done]), alfonso_incomplete: JSON.stringify([twice, entry(inv("1001 Cherry Ave Unit 102, Long Beach CA 90813", { work_items: [{ desc: "Other", amount: 75 }] }), 2)]) });
+  await wait(120); await c.press("navUncompleted");
+  const rows = [...c.doc.querySelectorAll("#incompleteList .incomplete-item-row")].map(r => r.textContent);
+  check("The same job twice is pointed out, with its price", rows[0].includes("Looks the same as #10023 in History") && rows[0].includes("$100.00"));
+  check("Another job at that address is not", !rows[1].includes("Looks the same") && rows[1].includes("$75.00"));
+  c.ev(`gone = []; deletePhotoBlob = async (id) => { gone.push(id); }; deleteIncomplete(0)`);
+  check("Deleting the extra copy keeps the photos History uses", c.ev("gone.join()") === "photo_2" && get(c, "alfonso_history").length === 1);
+}
+
 async function testBatchBBackToAddress() {
   console.log("\n=== TEST SUITE 63: Batch B1 — Back shows the address chips again ===");
   const h = batchBDom("bplw");
@@ -4506,6 +4548,7 @@ async function testJuly2BatchColorAndLayoutFixes() {
     await testMovingToANewPhone();
     await testVoiceTypingEcho();
     await testSaveInvoiceGoesToHistory();
+    await testTwoWindowsAndLookAlikes();
   } catch (e) {
     console.log("FATAL TEST ERROR:", e.message);
     console.log(e.stack);
